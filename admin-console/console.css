@@ -10,3 +10,6 @@ table{table-layout:fixed}th{overflow:hidden;text-overflow:ellipsis}th:nth-child(
 @media(prefers-reduced-motion:reduce){.detail{transition:none}.spinner{animation:none}}
 @media(max-width:700px){html{overflow-x:clip}.rail{width:100vw;right:auto}.rail-group{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));width:100%}.nav-item{width:100%;min-width:0;justify-content:center;flex-direction:column;gap:1px;padding:4px 0;font-size:10px}.nav-item svg{width:17px;height:17px}.detail{display:none;left:0;right:auto;transform:none}.detail.open{display:block;transform:none}}
 .support-tabs{padding:0;margin:-12px 0 20px}
+.detail-status{margin-top:13px}
+.help.help-after-list{margin-top:11px}
+.help.help-after-actions{margin-top:12px}
