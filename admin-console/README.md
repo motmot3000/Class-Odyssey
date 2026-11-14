@@ -64,7 +64,8 @@ chiffrement est celui du tunnel Tailscale.
 - « Écrire un e-mail » ouvre le logiciel de messagerie local ; la console ne
   prétend pas qu'un e-mail a été envoyé. Une suppression retire le compte, ses
   données de classe et ses sauvegardes applicatives sur le serveur actif ; les
-  sauvegardes externes du VPS suivent leur propre politique de rétention.
+  sauvegardes externes du VPS suivent leur propre politique de rétention. La
+  suppression est immédiate : la console ne demande aucune confirmation.
 - Les actions de modération sont conservées dans `data/admin-audit.jsonl`
   (au plus 500 lignes après rotation) avec date, type et identifiant de compte.
   Le compte fondateur ne peut ni être suspendu ni être supprimé par cette console.

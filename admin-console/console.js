@@ -1,7 +1,6 @@
 const content = document.querySelector("#content");
 const detail = document.querySelector("#detail");
 const alertBox = document.querySelector("#alert");
-const dialog = document.querySelector("#confirm-dialog");
 const state = { accounts: [], selectedId: null, view: "accounts", query: "", filter: "all", sort: "newest", page: 0, updatedAt: null, geoipAvailable: false, supportUnread: 0, busy: false };
 const PAGE_SIZE = 12;
 
@@ -186,20 +185,6 @@ async function mutate(path, options, success) {
 }
 
 document.querySelector("#refresh").addEventListener("click", load);
-document.querySelector("#cancel-delete").addEventListener("click", () => dialog.close());
-document.querySelector("#confirm-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const account = state.accounts.find((entry) => entry.id === state.selectedId);
-  if (!account) return dialog.close();
-  if (document.querySelector("#confirm-input").value.trim() !== account.username) {
-    document.querySelector("#confirm-input").setCustomValidity("L’identifiant ne correspond pas.");
-    document.querySelector("#confirm-input").reportValidity();
-    return;
-  }
-  dialog.close();
-  await mutate(`/api/accounts/${account.id}`, { method: "DELETE", body: JSON.stringify({ confirmUsername: account.username }) }, "Compte supprimé.");
-});
-document.querySelector("#confirm-input").addEventListener("input", (event) => event.target.setCustomValidity(""));
 
 document.addEventListener("input", (event) => {
   if (event.target.id === "search") { state.query = event.target.value; state.page = 0; renderRows(); }
@@ -235,9 +220,7 @@ document.addEventListener("click", async (event) => {
   const account = state.accounts.find((entry) => entry.id === state.selectedId);
   if (action && account && !state.busy) {
     if (action === "delete") {
-      document.querySelector("#confirm-description").textContent = `Cette action supprime « ${account.displayName || account.username} », ses classes et ses sauvegardes applicatives. Elle ne peut pas être annulée depuis la console.`;
-      document.querySelector("#confirm-input").value = "";
-      dialog.showModal();
+      await mutate(`/api/accounts/${account.id}`, { method: "DELETE", body: JSON.stringify({ confirmUsername: account.username }) }, "Compte supprimé.");
     }
     if (action === "status" && confirm(account.status === "suspended" ? `Réactiver ${account.username} ?` : `Suspendre ${account.username} et déconnecter ses sessions ?`)) {
       await mutate(`/api/accounts/${account.id}`, { method: "PATCH", body: JSON.stringify({ status: account.status === "suspended" ? "active" : "suspended" }) }, "Statut du compte mis à jour.");
@@ -252,7 +235,7 @@ document.addEventListener("click", async (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if ((event.key === "Enter" || event.key === " ") && event.target.matches("tr[data-id]")) { event.preventDefault(); event.target.click(); }
-  if (event.key === "Escape" && !dialog.open && state.selectedId) { state.selectedId = null; renderRows(); renderDetail(); }
+  if (event.key === "Escape" && state.selectedId) { state.selectedId = null; renderRows(); renderDetail(); }
 });
 document.addEventListener("submit", async (event) => {
   if (event.target.id !== "edit-account") return;
