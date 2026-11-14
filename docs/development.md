@@ -23,7 +23,7 @@ de l'auteur ou les secrets de l'instance en ligne.
 | `npm run check` | Analyse syntaxique JS et Python, puis `npm test` |
 | `npm run dev:app` | Application/API locale, port de repli possible |
 | `npm start` | Application/API avec port strict |
-| `npm run dev` | Application 5180 + atelier 5201 en boucle locale |
+| `npm run dev` | Application 5180 + atelier 5201 en boucle locale (ports libres suivants s'ils sont occupés) |
 | `HOST=127.0.0.1 npm run dev:items-3d` | Atelier 3D seul |
 | `npm run build:items-3d` | Bundles JavaScript de l'atelier, pas la géométrie |
 | `npm run build:odyssey` | Adaptateur JavaScript 3D du jeu |

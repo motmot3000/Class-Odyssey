@@ -45,7 +45,7 @@ Les variables déjà exportées prennent le pas sur `.env`.
 | --- | --- |
 | `npm run dev:app` | Application/API ; cherche un port libre si celui demandé est occupé |
 | `npm start` | Application/API ; échoue si le port est occupé |
-| `npm run dev` | Application sur 5180 et atelier 3D sur 5201, tous deux en boucle locale |
+| `npm run dev` | Application sur 5180 et atelier 3D sur 5201 (ports libres suivants s'ils sont occupés), tous deux en boucle locale |
 | `npm run dev:items-3d` | Atelier seul ; définir `HOST=127.0.0.1` pour le garder local |
 | `npm run console` | Console opérateur séparée, après configuration spécifique |
 

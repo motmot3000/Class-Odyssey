@@ -4,7 +4,7 @@
 
 - `main` is the only active integration branch. Feature branches and forks submit pull requests to `main`; old versions are archived as tags, not maintained branches. GitHub integration does not automatically deploy the live site.
 - Start with the [documentation index](README.md), [contribution guide](../CONTRIBUTING.md) and [game rules](game-rules.md).
-- `npm run dev:app` starts the app/API and may choose another port if the configured one is occupied. `npm run dev` starts the app on 5180 and the 3D workshop on 5201; those ports are fixed by `tools/dev-all.mjs`.
+- `npm run dev:app` starts the app/API and may choose another port if the configured one is occupied. `npm run dev` starts the app on 5180 and the 3D workshop on 5201, and takes the next free port when one is busy: `tools/dev-all.mjs` prints the real addresses (the workshop's "launch the app" button still targets 5180).
 - Retrieve Git LFS objects before testing. See [installation](getting-started.md) and the [asset-rights inventory](assets-and-licenses.md); model availability does not imply an open-source asset license.
 - `npm run check` parses authored JavaScript and Python, then runs the test suite. It requires Node.js and Python, but not Blender.
 - `npm test` runs only the automated JavaScript/HTTP tests.
