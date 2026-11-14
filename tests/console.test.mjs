@@ -85,3 +85,15 @@ test("the local console controls real accounts without exposing credentials", as
   assert.ok(audit.entries.some((item) => item.accountId === id && item.action === "account.deleted"));
   assert.equal(JSON.stringify(audit).includes("one@example.test"), false);
 });
+
+test("the console answers 400 to a malformed request URL and keeps serving", async (t) => {
+  const consoleServer = createConsoleServer({ apiUrl: "http://127.0.0.1:9", key: KEY });
+  const local = await listen(consoleServer);
+  t.after(() => new Promise((resolve) => consoleServer.close(resolve)));
+  const status = (route) => new Promise((resolve, reject) => {
+    http.get(`${local}${route}`, (response) => { response.resume(); resolve(response.statusCode); }).on("error", reject);
+  });
+
+  assert.equal(await status("//"), 400);
+  assert.equal(await status("/"), 200);
+});

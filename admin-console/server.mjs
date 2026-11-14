@@ -69,7 +69,12 @@ export function createConsoleServer({
     const hostname = requestHost.replace(/:\d+$/, "");
     const ip = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
     if (!hosts.has(hostname) || (!net.isIP(ip) || (!ip.startsWith("127.") && ip !== "::1" && !inCidr(ip, allowedCidr)))) return json(res, 403, { error: "Accès réseau refusé" });
-    const pathname = new URL(req.url, "http://localhost").pathname;
+    let pathname;
+    try {
+      pathname = new URL(req.url, "http://localhost").pathname;
+    } catch {
+      return json(res, 400, { error: "Requête invalide" });
+    }
     if (assets.has(pathname) && req.method === "GET") {
       const [name, type] = assets.get(pathname);
       const content = fs.readFileSync(path.join(root, name));
