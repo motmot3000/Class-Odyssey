@@ -49,6 +49,10 @@ MATERIALS = {
     'pearl': ('Pearl', '#F1EBDD', .28, .05, 0),
     'horn': ('Polished ivory horn', '#E6DDC5', .46, 0, 0),
     'horn-tip': ('Dark horn tip', '#5E4A36', .42, 0, 0),
+    'straw': ('Woven straw', '#D9B66A', .9, 0, 0),
+    'straw-light': ('Sunlit straw', '#E6CB88', .88, 0, 0),
+    'straw-shadow': ('Shaded straw', '#B08C4C', .93, 0, 0),
+    'ribbon-red': ('Scarlet hat ribbon', '#B3262E', .62, 0, 0),
 }
 
 
@@ -853,7 +857,281 @@ def helmet():
     return it
 
 
-ITEMS = [goggles, sunglasses, beret, wizard_hat, classy_hat, kings_crown, helmet]
+# --------------------------------------------------------------- straw hat
+
+STRAW_N = 64                        # samples around the straw hat
+STRAW_BRIM_RX, STRAW_BRIM_RY = .214, .221   # outer brim radii (template)
+STRAW_BRIM_BASE = .006              # the brim joins the crown 6 mm above the
+                                    # seat: covered hair is trimmed 8 mm above it
+_STRAW_RM = (IN_RX + IN_RY) / 2     # mean opening radius, for crown profiles
+STRAW_PARTS = {'straw': 'woven straw braid', 'straw-light': 'sunlit straw braid'}
+
+
+def _even(points, count):
+    """`count` points evenly spaced (arc length) along a polyline."""
+    pts = [Vector(p) for p in points]
+    acc = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        acc.append(acc[-1] + (b - a).length)
+    out, j = [], 0
+    for k in range(count):
+        d = acc[-1] * k / (count - 1)
+        while j < len(pts) - 2 and acc[j + 1] < d:
+            j += 1
+        span = acc[j + 1] - acc[j]
+        out.append(pts[j].lerp(pts[j + 1], (d - acc[j]) / span if span else 0))
+    return out
+
+
+def _outward(ob):
+    """Turn a closed part's faces outwards (its signed volume must be > 0)."""
+    me = ob.data
+    vol = 0.0
+    for p in me.polygons:
+        vs = [me.vertices[i].co for i in p.vertices]
+        for k in range(1, len(vs) - 1):
+            vol += vs[0].dot(vs[k].cross(vs[k + 1]))
+    if vol < 0:
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+        bm.to_mesh(me)
+        bm.free()
+    return ob
+
+
+def _pillow(w, h, n=8, p=4.0):
+    """Rounded-box (superellipse) profile, `w` x `h`."""
+    out = []
+    for k in range(n):
+        t = TAU * (k + .5) / n
+        c, s = math.cos(t), math.sin(t)
+        out.append((w / 2 * math.copysign(abs(c) ** (2 / p), c), h / 2 * math.copysign(abs(s) ** (2 / p), s)))
+    return out
+
+
+def plait(it, S, s0, s1, rows, amp, mats, zig=.3, n=STRAW_N):
+    """Sewn straw braid on the surface S(a, s), rows from s0 to s1.
+
+    Each row is a ridge lifted `amp` along the outward normal; its crest
+    zigzags (`zig`, a fraction of the row) like plaited straw. The two flanks
+    of every ridge take the two `mats` (s0 side, s1 side), so the zigzag crest
+    draws the braid's chevrons and each row ends on a crisp seam.
+    """
+    angles = [i * TAU / n for i in range(n)]
+    step = (s1 - s0) / rows
+    e = math.copysign(1e-4, step)
+    for k in range(rows):
+        sa, sb = s0 + step * k, s0 + step * (k + 1)
+        crest = []
+        for i, a in enumerate(angles):
+            sm = (sa + sb) / 2 + step * zig * (1 if (i + k) % 2 else -1)
+            du = S(a + 1e-4, sm) - S(a - 1e-4, sm)
+            dv = S(a, sm + e) - S(a, sm - e)
+            crest.append(S(a, sm) + du.cross(dv).normalized() * amp)
+        lo, hi = [S(a, sa) for a in angles], [S(a, sb) for a in angles]
+        it.add(grid(STRAW_PARTS[mats[0]], [lo, crest]), STRAW_PARTS[mats[0]], mats[0])
+        it.add(grid(STRAW_PARTS[mats[1]], [crest, hi]), STRAW_PARTS[mats[1]], mats[1])
+
+
+def tail_ribbon(name, path, ups, width, thick, notch=0.0):
+    """Flat ribbon along `path`, thickness along ups[i], V-cut far end."""
+    path = [Vector(p) for p in path]
+    prof = [(-thick / 2, -width / 2), (thick / 2, -width / 2), (thick / 2, 0),
+            (thick / 2, width / 2), (-thick / 2, width / 2), (-thick / 2, 0)]
+    bm = bmesh.new()
+    rings, last = [], len(path) - 1
+    for i, p in enumerate(path):
+        t = (path[min(i + 1, last)] - path[max(i - 1, 0)]).normalized()
+        N = (ups[i] - t * ups[i].dot(t)).normalized()
+        B = t.cross(N)
+        ring = []
+        for k, (x, y) in enumerate(prof):
+            q = p + N * x + B * y
+            if i == last and k in (2, 5):
+                q -= t * notch
+            ring.append(bm.verts.new(q))
+        rings.append(ring)
+    for a, b in zip(rings, rings[1:]):
+        for k in range(6):
+            bm.faces.new((a[k], a[(k + 1) % 6], b[(k + 1) % 6], b[k]))
+    bm.faces.new(list(reversed(rings[0])))
+    A, B_, C, D, E, F = rings[-1]
+    bm.faces.new((A, B_, C, F))
+    bm.faces.new((F, C, D, E))
+    return _outward(link(name, bm))
+
+
+def straw_hat():
+    """Woven straw sun hat: low domed crown, soft wide brim, red band, side bow."""
+    it = Item('straw-hat', 'template')
+    n = STRAW_N
+    angles = [i * TAU / n for i in range(n)]
+    up_z = Vector((0, 0, 1))
+
+    # ---- brim: a soft disc rising off the band; the sides curl up more than
+    # the front and back, with a slow wave. 6 mm thick at the crown, 4 mm at
+    # the rolled edge.
+    def lift(v, a):
+        v = max(v, 0.0)
+        side = math.cos(a) ** 2
+        back = max(0.0, math.sin(a)) ** 2
+        rise = .0045 * (1 - (1 - min(v / .35, 1)) ** 2)
+        curl = v * v * (-.004 + .019 * side + .010 * back)
+        wave = v ** 2.5 * (-.003 * math.sin(3 * a) + .0015 * math.cos(5 * a))
+        return STRAW_BRIM_BASE + rise + curl + wave
+
+    def thick(v):
+        return .006 - .002 * v
+
+    def mid(v, a):
+        w = 1 + .012 * v * v * math.sin(4 * a + .9)     # soft, slightly irregular outline
+        return Vector(((IN_RX + (STRAW_BRIM_RX - IN_RX) * v) * w * math.cos(a),
+                       CY + (IN_RY + (STRAW_BRIM_RY - IN_RY) * v) * w * math.sin(a), SEAT_Z + lift(v, a)))
+
+    def frame(v, a):
+        """Outward profile tangent and upward normal of the brim mid-surface."""
+        t = (mid(v + 1e-4, a) - mid(v - 1e-4, a)).normalized()
+        return t, t.cross(mid(v, a + 1e-4) - mid(v, a - 1e-4)).normalized()
+
+    def top(a, s):                          # s: 0 at the edge -> 1 at the crown
+        v = 1 - s
+        return mid(v, a) + frame(v, a)[1] * (thick(v) / 2)
+
+    def under(a, s):                        # s: 0 at the crown -> 1 at the edge
+        return mid(s, a) - frame(s, a)[1] * (thick(s) / 2)
+
+    plait(it, top, 0, 1, 8, .0016, ['straw', 'straw-light'])
+    v_root = .15                            # the underside starts where the root cove ends
+    it.add(grid('shaded straw', [[under(a, s) for a in angles] for s in (v_root, .35, .55, .75, .9, 1)]),
+           'shaded straw', 'straw-shadow')
+    lip, r_lip = [], .0032
+    for phi in (-120, -40, 40, 120):       # rolled edge, tucked into both faces
+        f = math.radians(phi)
+        row = []
+        for a in angles:
+            t, up = frame(1, a)
+            row.append(mid(1, a) + t * (r_lip * math.cos(f) - .0006) + up * (r_lip * math.sin(f)))
+        lip.append(row)
+    it.add(grid(STRAW_PARTS['straw'], lip), STRAW_PARTS['straw'], 'straw')
+
+    # ---- crown: low, gently domed, sewn from the same braid.
+    z0 = SEAT_Z + STRAW_BRIM_BASE + thick(0) / 2
+    crown_ctrl = [(1.0, z0), (.997, 1.706), (.99, 1.719), (.976, 1.731), (.954, 1.742), (.922, 1.7512),
+                  (.88, 1.7578), (.825, 1.7625), (.74, 1.7668), (.62, 1.7706), (.42, 1.7748), (.21, 1.7773),
+                  (0, 1.778)]
+    prof = _even(spline([(f * _STRAW_RM, z, 0) for f, z in crown_ctrl], 16), 801)
+
+    def squeeze(z):                         # the top rounds off front to back
+        q = min(max((z - 1.715) / .05, 0), 1)
+        return 1 - .05 * q * q * (3 - 2 * q)
+
+    def on_crown(f, z, a, d=0.0):
+        return Vector(((IN_RX * f + d) * math.cos(a), CY + (IN_RY * f * squeeze(z) + d) * math.sin(a), z))
+
+    def crown(a, s):
+        x = min(max(s, 0), 1) * 800
+        i = min(int(x), 799)
+        p = prof[i].lerp(prof[i + 1], x - i)
+        return on_crown(p.x / _STRAW_RM, p.y, a)
+
+    def s_at(z):
+        return next(k / 800 for k in range(801) if prof[k].y >= z)
+
+    def f_at(z):
+        k = max(1, min(int(s_at(z) * 800), 800))
+        p0, p1 = prof[k - 1], prof[k]
+        return (p0.x + (p1.x - p0.x) * ((z - p0.y) / (p1.y - p0.y) if p1.y != p0.y else 0)) / _STRAW_RM
+
+    band_lo, band_hi = z0 - .0004, z0 + .021
+    s_band = s_at(band_hi - .002)
+    s_cap = next(k / 800 for k in range(801) if prof[k].x <= .2 * _STRAW_RM)
+    it.add(grid('shaded straw', [[crown(a, s) for a in angles] for s in (0, s_band)]),
+           'shaded straw', 'straw-shadow')
+    plait(it, crown, s_band, s_cap, 9, .0015, ['straw', 'straw-light'])
+    it.add(grid(STRAW_PARTS['straw'], [[crown(a, s) for a in angles] for s in (s_cap, (s_cap + 1) / 2, 1)]),
+           STRAW_PARTS['straw'], 'straw')
+    # Lining: the crown profile 3.5 mm inside, closing onto the brim underside.
+    inner = []
+    for k in range(0, 801, 40):
+        p0, p1 = prof[max(k - 1, 0)], prof[min(k + 1, 800)]
+        tng = (p1 - p0).normalized()
+        q = prof[k] + Vector((-tng.y, tng.x, 0)) * .0035
+        if q.y > SEAT_Z + .006:
+            inner.append(Vector((max(q.x, 0), q.y, 0)))
+    inner = [Vector((0, inner[-1].y, 0))] + list(reversed(inner)) + [Vector((_STRAW_RM, SEAT_Z - thick(0) / 2, 0))]
+    lining = _even(inner, 3)
+    it.add(grid('shaded straw', [[on_crown(p.x / _STRAW_RM, p.y, a) for a in angles] for p in lining]),
+           'shaded straw', 'straw-shadow')
+    # Root: the crown wall carries on under the brim down to the seat, then
+    # curves out into the brim underside (tangent to both).
+    cove = []
+    for t in (0, .35, .7, 1):
+        th, row = t * math.pi / 2, []
+        for a in angles:
+            p0 = on_crown(1, SEAT_Z - thick(0) / 2, a)
+            d = under(a, v_root) - p0
+            row.append(p0 + Vector((d.x, d.y, 0)) * (1 - math.cos(th)) + Vector((0, 0, d.z * math.sin(th))))
+        cove.append(row)
+    it.add(grid('shaded straw', cove), 'shaded straw', 'straw-shadow')
+
+    # ---- red ribbon band hugging the crown just above the brim (its inner
+    # face would sit inside the crown, so it is left open there).
+    def band_pt(a, d, z):
+        return on_crown(f_at(z), z, a, d)
+    it.add(grid('red ribbon band', [[band_pt(a, d, z) for a in angles]
+                                    for d, z in ((-.0003, band_lo), (.0028, band_lo), (.0028, band_hi),
+                                                 (-.0003, band_hi))]),
+           'red ribbon band', 'ribbon-red')
+
+    # ---- flat bow on the wearer's left, a little ahead of the temple so the
+    # front and "Tête" views catch it: two loops, a knot, two tails.
+    ak, mid_z = math.radians(-35), (band_lo + band_hi) / 2 + .001
+    f_mid = f_at(mid_z)
+    rx, ry = IN_RX * f_mid + .0028, IN_RY * f_mid * squeeze(mid_z) + .0028
+    knot = band_pt(ak, .0028, mid_z)
+    nrm = Vector((math.cos(ak) / rx, math.sin(ak) / ry, 0)).normalized()
+    tan = up_z.cross(nrm).normalized()
+    bend = (rx * rx * math.sin(ak) ** 2 + ry * ry * math.cos(ak) ** 2) ** 1.5 / (rx * ry)
+    W, T, L, H, tilt = .025, .0017, .035, .012, .2
+    rect = [(-T / 2, -W / 2), (T / 2, -W / 2), (T / 2, W / 2), (-T / 2, W / 2)]
+    for s in (1, -1):
+        wing = (tan * (s * math.cos(tilt)) + up_z * math.sin(tilt)).normalized()
+        path, scales, m = [], [], 24
+        for j in range(m):
+            phi = j * TAU / m
+            x = L * (1 - math.cos(phi)) / 2
+            y = H / 2 + .0004 + (H / 2) * math.sin(phi * s) - (x * math.cos(tilt)) ** 2 / (2 * bend)
+            path.append(knot + wing * x + nrm * y)
+            scales.append((1, .42 + .58 * ((1 - math.cos(phi)) / 2) ** .7))
+        c = knot + wing * (L / 2) + nrm * (H / 2 + .0004 - (L / 2 * math.cos(tilt)) ** 2 / (2 * bend))
+        loop = sweep('bow loop', path, rect, scales, closed=True, up=lambda p, t, i, c=c: p - c)
+        it.add(_outward(loop), 'red ribbon band', 'ribbon-red')
+    centre = knot + nrm * (H / 2 + .0004)
+    wrap = [centre + up_z * (.0068 * math.cos(j * TAU / 16)) + nrm * (.0062 * math.sin(j * TAU / 16))
+            for j in range(16)]
+    knot_ob = sweep('bow knot', wrap, _pillow(.0026, .0118), closed=True, up=lambda p, t, i: p - centre)
+    it.add(_outward(knot_ob), 'red ribbon band', 'ribbon-red')
+
+    # Two tails slip from under the knot down the band and rest on the brim.
+    def on_brim(a, v, h):
+        return mid(v, a) + frame(v, a)[1] * (thick(v) / 2 + .0016 + h)
+    for s in (1, -1):
+        ctrl = [band_pt(ak + s * .006, .0042, mid_z), band_pt(ak + s * .014, .0044, band_lo + .0095),
+                band_pt(ak + s * .024, .0046, band_lo + .004), on_brim(ak + s * .036, .05, .0014),
+                on_brim(ak + s * .058, .15, .0014), on_brim(ak + s * .087, .27, .0014),
+                on_brim(ak + s * .118, .40, .0014)]
+        path = spline(ctrl, 3)
+        ups = []
+        for i, p in enumerate(path):
+            radial = Vector((p.x / rx ** 2, (p.y - CY) / ry ** 2, 0)).normalized()
+            w = min(max((i - 6) / 3, 0), 1)
+            ups.append((radial * (1 - w) + up_z * w).normalized())
+        it.add(tail_ribbon('bow tail', path, ups, .014, .0014, notch=.005), 'red ribbon band', 'ribbon-red')
+    return it
+
+
+ITEMS = [goggles, sunglasses, beret, wizard_hat, classy_hat, kings_crown, helmet, straw_hat]
 
 
 def build(emit, world_to_template, materials, only=None):
