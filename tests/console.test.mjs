@@ -97,3 +97,46 @@ test("the console answers 400 to a malformed request URL and keeps serving", asy
   assert.equal(await status("//"), 400);
   assert.equal(await status("/"), 200);
 });
+
+test("the console accepts configured host names and several client ranges", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "odyssey-console-hosts-"));
+  const backend = createGameServer({ dataDir, consoleKey: KEY, founderUsername: "founder.test", founderPassword: "founder-secret" });
+  const remote = await listen(backend);
+  const named = createConsoleServer({ apiUrl: remote, key: KEY, allowedHosts: "Desk.Tailnet.example, desk", allowedCidr: "100.64.0.10/32, 100.64.0.11/32" });
+  const local = await listen(named);
+  t.after(async () => {
+    await new Promise((resolve) => named.close(resolve));
+    await new Promise((resolve) => backend.close(resolve));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+  const status = (base, headers, method = "GET", route = "/api/overview") => new Promise((resolve, reject) => {
+    http.request(`${base}${route}`, { method, headers }, (response) => { response.resume(); resolve(response.statusCode); }).on("error", reject).end();
+  });
+
+  assert.equal(await status(local, { Host: "desk.tailnet.example:5191" }), 200);
+  assert.equal(await status(local, { Host: "DESK" }), 200);
+  assert.equal(await status(local, { Host: "other.tailnet.example" }), 403);
+  const unknownAccount = "/api/accounts/0123456789abcdef01234567/sessions";
+  assert.equal(await status(local, { Host: "desk.tailnet.example:5191", Origin: "http://evil.example" }, "DELETE", unknownAccount), 403);
+  assert.equal(await status(local, { Host: "desk.tailnet.example:5191", Origin: "http://desk.tailnet.example:5191" }, "DELETE", unknownAccount), 404);
+
+  const common = { apiUrl: remote, key: KEY };
+  assert.throws(() => createConsoleServer({ ...common, allowedCidr: "100.64.0.10/32,nope" }), /CONSOLE_ALLOWED_CIDR/);
+  assert.throws(() => createConsoleServer({ ...common, allowedHosts: "bad host" }), /CONSOLE_ALLOWED_HOSTS/);
+
+  const external = Object.values(os.networkInterfaces()).flat().find((address) => address && address.family === "IPv4" && !address.internal)?.address;
+  await t.test("a client outside every listed range is refused", { skip: !external && "no non-loopback IPv4 address" }, async (sub) => {
+    const listed = createConsoleServer({ ...common, host: "0.0.0.0", allowedCidr: `203.0.113.7/32, ${external}/32` });
+    const unlisted = createConsoleServer({ ...common, host: "0.0.0.0", allowedCidr: "203.0.113.7/32, 198.51.100.0/24" });
+    const open = async (server) => {
+      await new Promise((resolve) => server.listen(0, "0.0.0.0", resolve));
+      return `http://${external}:${server.address().port}`;
+    };
+    sub.after(async () => {
+      await new Promise((resolve) => listed.close(resolve));
+      await new Promise((resolve) => unlisted.close(resolve));
+    });
+    assert.equal(await status(await open(listed), {}), 200);
+    assert.equal(await status(await open(unlisted), {}), 403);
+  });
+});

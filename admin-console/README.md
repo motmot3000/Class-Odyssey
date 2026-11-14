@@ -32,6 +32,15 @@ administrateur**, puisqu'aucun compte local n'est demandé. Par défaut le
 serveur n'écoute que sur la boucle locale, et les requêtes de modification
 venues d'une autre origine sont refusées.
 
+Pour l'ouvrir depuis vos autres appareils par Tailscale (ou un autre réseau
+privé), gardez `CONSOLE_HOST=0.0.0.0` et listez dans `CONSOLE_ALLOWED_CIDR`,
+séparées par des virgules, les adresses autorisées (une adresse Tailscale
+`100.x.y.z/32` par appareil). `CONSOLE_ALLOWED_HOSTS` liste les noms sous
+lesquels la console est ouverte, par exemple le nom MagicDNS
+`ma-machine.mon-tailnet.ts.net` : les adresses IP de la machine, relevées au
+démarrage, sont déjà acceptées, pas les noms. L'accès reste en HTTP : le
+chiffrement est celui du tunnel Tailscale.
+
 ## Données et limites
 
 - Les comptes inscrits, dates, e-mails, nombres de classes et d'élèves, sessions,

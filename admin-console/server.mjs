@@ -24,6 +24,10 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+function parseList(value) {
+  return String(value || "").split(",").map((item) => item.trim()).filter(Boolean);
+}
+
 function inCidr(ip, cidr) {
   if (!cidr) return true;
   const [network, bits] = cidr.split("/");
@@ -49,6 +53,7 @@ export function createConsoleServer({
   key = process.env.ADMIN_CONSOLE_KEY,
   host = process.env.CONSOLE_HOST || "127.0.0.1",
   allowedCidr = process.env.CONSOLE_ALLOWED_CIDR || "",
+  allowedHosts = process.env.CONSOLE_ALLOWED_HOSTS || "",
   fetchImpl = fetch
 } = {}) {
   if (!key || key.length < 32) throw new Error("ADMIN_CONSOLE_KEY must contain at least 32 characters");
@@ -56,9 +61,12 @@ export function createConsoleServer({
   if (upstream.username || upstream.password || upstream.search || upstream.hash || (upstream.protocol !== "https:" && !(upstream.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(upstream.hostname)))) {
     throw new Error("CONSOLE_API_URL must be an HTTPS URL (HTTP is only allowed for loopback testing)");
   }
-  if (allowedCidr && !inCidr(allowedCidr.split("/")[0], allowedCidr)) throw new Error("CONSOLE_ALLOWED_CIDR must be a valid IPv4 CIDR");
+  const cidrs = parseList(allowedCidr);
+  if (cidrs.some((cidr) => !inCidr(cidr.split("/")[0], cidr))) throw new Error("CONSOLE_ALLOWED_CIDR must be a comma-separated list of valid IPv4 CIDRs");
+  const extraHosts = parseList(allowedHosts).map((name) => name.toLowerCase());
+  if (extraHosts.some((name) => !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name))) throw new Error("CONSOLE_ALLOWED_HOSTS must be a comma-separated list of host names");
 
-  const hosts = new Set(["localhost", "127.0.0.1", "[::1]", host]);
+  const hosts = new Set(["localhost", "127.0.0.1", "[::1]", host, ...extraHosts]);
   if (host === "0.0.0.0") {
     for (const addresses of Object.values(os.networkInterfaces())) {
       for (const address of addresses || []) if (address.family === "IPv4") hosts.add(address.address);
@@ -66,9 +74,10 @@ export function createConsoleServer({
   }
   return http.createServer(async (req, res) => {
     const requestHost = String(req.headers.host || "");
-    const hostname = requestHost.replace(/:\d+$/, "");
+    const hostname = requestHost.replace(/:\d+$/, "").toLowerCase();
     const ip = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
-    if (!hosts.has(hostname) || (!net.isIP(ip) || (!ip.startsWith("127.") && ip !== "::1" && !inCidr(ip, allowedCidr)))) return json(res, 403, { error: "Accès réseau refusé" });
+    const clientAllowed = ip.startsWith("127.") || ip === "::1" || !cidrs.length || cidrs.some((cidr) => inCidr(ip, cidr));
+    if (!hosts.has(hostname) || !net.isIP(ip) || !clientAllowed) return json(res, 403, { error: "Accès réseau refusé" });
     let pathname;
     try {
       pathname = new URL(req.url, "http://localhost").pathname;
