@@ -7,6 +7,23 @@ node_modules/
 !.env.example
 !.env.console.example
 
+# Perso et local : jamais sur GitHub (état des agents et des éditeurs, sauvegardes, clés).
+.claude/
+.opencode/
+.idea/
+.vscode/
+*.bak
+*.bak-*
+*.swp
+Thumbs.db
+*.pem
+*.key
+*.p12
+*.tar.gz
+*.tgz
+# Export JSON d'une classe (noms d'élèves) : donnée personnelle.
+class-odyssey-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json
+
 # Sorties d'outils et captures de travail : régénérables depuis l'app.
 .playwright-mcp/
 preview-*.png
