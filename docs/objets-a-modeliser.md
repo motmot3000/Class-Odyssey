@@ -126,12 +126,12 @@ ans — s'il est repris, redessiner en motifs tribaux/runes.
 ### 1.10 Chapeaux (slot `hat`)
 
 Le slot `hat` existe déjà (`HATS` dans `src/domain.mjs` : béret, chapeau de mage, haut-de-forme,
-heaume, couronne). Les couvre-chefs se construisent en pipeline C avec l'attache `hat_seat` et les
-marges `headFits` (pas de flottement, pas de traversée de chevelure).
+heaume, chapeau de paille, couronne). Les couvre-chefs se construisent en pipeline C avec l'attache
+`hat_seat` et les marges `headFits` (pas de flottement, pas de traversée de chevelure).
 
 | # | Item | Niv. | Prix | Notes |
 |---|------|------|------|-------|
-| 1 | **Chapeau de paille de Luffy** | 6 | 70 | Demande de Thomas (2026-11-14). Chapeau de paille rond à large bord, bandeau rouge, sommet légèrement bombé ; référence One Piece, à styliser dans le ton médiéval-fantastique du catalogue (pas de reproduction d'un modèle sous copyright : géométrie originale, paille tressée mate). Doit rester lisible avec les 7 coupes de cheveux et sur les deux bases ; attention au bord large qui masque les yeux dans la vue Tête. |
+| 1 | **Chapeau de paille de Luffy** (id `straw-hat`) | 8 | 80 | Demande de Thomas (2026-11-14). Chapeau de paille rond à large bord, bandeau rouge, sommet légèrement bombé ; référence One Piece, à styliser dans le ton médiéval-fantastique du catalogue (pas de reproduction d'un modèle sous copyright : géométrie originale, paille tressée mate). Doit rester lisible avec les 7 coupes de cheveux et sur les deux bases ; attention au bord large qui masque les yeux dans la vue Tête. **Livré** : `straw_hat()` dans `tools/blender/headwear.py`, variante de cheveux `covered`, dessin 2D `straw` dans `src/avatar.mjs`. |
 
 ---
 
