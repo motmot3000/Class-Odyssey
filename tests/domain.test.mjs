@@ -147,6 +147,7 @@ test("shop item names use simple English for 7P and 8P pupils", () => {
     "wizard-hat": "Wizard Hat",
     "steel-helm": "Helmet",
     "classy-hat": "Classy Hat",
+    "straw-hat": "Straw Hat",
     short: "Short Hair",
     long: "Long Hair",
     "medium-cut": "Medium Cut",
@@ -414,7 +415,7 @@ test("brown is the default eye colour and old saves fall back to it", () => {
 test("hats unlock in order and the King's Crown crowns level 10", () => {
   assert.deepEqual(getShopItems("hat").map((item) => [item.id, item.minLevel, item.price]), [
     ["no-hat", 1, 0], ["feather-beret", 2, 20], ["wizard-hat", 3, 30],
-    ["classy-hat", 5, 55], ["steel-helm", 7, 75], ["gold-crown", 10, 100]
+    ["classy-hat", 5, 55], ["steel-helm", 7, 75], ["straw-hat", 8, 80], ["gold-crown", 10, 100]
   ]);
   for (const [itemId, minLevel, price] of [["explorer-cap", 1, 15], ["sunglasses", 2, 25]]) {
     assert.equal(getShopItem(itemId).minLevel, minLevel);

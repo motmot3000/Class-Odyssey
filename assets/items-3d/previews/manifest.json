@@ -1,6 +1,6 @@
 {
-  "revision": "catalogue-v13-ear-outfits-headwear-held-items",
-  "catalogueSha256": "a34887353a00f8335d54bd86a70fddf7fd517fffedb77b918d0a662cce093a88",
+  "revision": "catalogue-v13-straw-hat-ear-outfits-headwear-held-items",
+  "catalogueSha256": "f1aae88ea81100e0e24d696e2d558313e7ad8fd2e541a5f36ce88882a82e271d",
   "renderSource": "catalogue.blend",
   "items": {
     "elf-ears": {
@@ -85,6 +85,12 @@
       "slot": "hat",
       "file": "items/steel-helm.webp",
       "meshCount": 5,
+      "containsBody": false
+    },
+    "straw-hat": {
+      "slot": "hat",
+      "file": "items/straw-hat.webp",
+      "meshCount": 4,
       "containsBody": false
     },
     "wizard-hat": {
@@ -262,7 +268,7 @@
       "width": 768,
       "height": 1152,
       "hair": "short",
-      "renderer": "Three.js, stylized-v10, daylight, full silhouette",
+      "renderer": "Three.js, stylized-v11, daylight, full silhouette",
       "bytes": 38326
     },
     "female": {
@@ -272,9 +278,9 @@
       "width": 768,
       "height": 1152,
       "hair": "long",
-      "renderer": "Three.js, stylized-v10, daylight, full silhouette",
-      "bytes": 40020
+      "renderer": "Three.js, stylized-v11, daylight, full silhouette",
+      "bytes": 39988
     }
   },
-  "portraitRevision": "stylized-v10-front-hd"
+  "portraitRevision": "stylized-v11-front-hd"
 }

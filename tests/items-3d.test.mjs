@@ -43,7 +43,7 @@ test('the real GLB covers every current modeled catalogue item and only the inte
   const parts = gltf.nodes.filter(node => node.mesh !== undefined);
   const ids = new Set(parts.map(node => node.extras?.shop_id));
 for (const id of modeledItemIds().filter(id => getShopItem(id).type !== 'pet')) assert.ok(ids.has(id), `Missing 3D item: ${id}`);
-  assert.equal(modeledItemIds().length, 40);
+  assert.equal(modeledItemIds().length, 41);
   for (const node of parts) {
     assert.ok(node.extras?.shop_slot, `Untagged source mesh: ${node.name}`);
     assert.ok(['core', 'persona', 'outfit', 'hat', 'weapon', 'shield', 'hair', 'accessory'].includes(node.extras.shop_slot));

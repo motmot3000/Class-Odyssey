@@ -1,5 +1,5 @@
 {
-  "appearanceRevision": "catalogue-v13-ear-outfits-headwear-held-items",
+  "appearanceRevision": "catalogue-v13-straw-hat-ear-outfits-headwear-held-items",
   "sourceRevision": "base-v2-2026-09",
   "sourcePose": {
     "armsFromT": 82,
@@ -41,6 +41,7 @@
     "hat:classy-hat": 4,
     "hat:gold-crown": 12,
     "hat:steel-helm": 10,
+    "hat:straw-hat": 8,
     "accessory:elf-ears": 2,
     "accessory:pierced-ears": 12,
     "weapon:templar-dagger": 2,

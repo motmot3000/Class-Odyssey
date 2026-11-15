@@ -65,7 +65,7 @@ hats = [o for o in meshes if o.get('shop_slot') == 'hat']
 hat_trees = {o.name: tree_for(o) for o in hats}
 
 # Mirror of src/items-3d-model.mjs: each hat picks the hair variant it needs.
-COVERED_HATS = {'feather-beret', 'wizard-hat', 'classy-hat'}
+COVERED_HATS = {'feather-beret', 'wizard-hat', 'classy-hat', 'straw-hat'}
 OPEN_CROWNS = {'gold-crown'}
 
 

@@ -30,14 +30,14 @@ export function resolveAssetBase(pageBase = typeof document === 'undefined' ? nu
   return pageBase ? new URL('./assets/', pageBase) : new URL('../assets/', import.meta.url);
 }
 const ASSET_BASE = resolveAssetBase();
-export const CATALOGUE_REVISION = 'catalogue-v13-ear-outfits-headwear-held-items';
+export const CATALOGUE_REVISION = 'catalogue-v13-straw-hat-ear-outfits-headwear-held-items';
 export const CATALOGUE_URL = new URL(`items-3d/catalogue.glb?v=${CATALOGUE_REVISION}`, ASSET_BASE).href;
 
 /* Live base characters used by the game and by the 3D workshop. These are the
  * delivered, stylized reference models (isolated stylized build): natural faces,
  * delivered silhouettes and their own painted materials. The older baked
  * production catalogue (CATALOGUE_URL) stays only for the pipeline tests. */
-export const BASE_CATALOGUE_REVISION = 'stylized-v10';
+export const BASE_CATALOGUE_REVISION = 'stylized-v11';
 export const BASE_CATALOGUE_URL = new URL(`character-stylized/catalogue.glb?v=${BASE_CATALOGUE_REVISION}`, ASSET_BASE).href;
 // Companions are a separate lightweight catalogue shared by both personas.
 export const PETS_REVISION = 'pets-v9';
@@ -69,7 +69,7 @@ export const PRESETS = {
   mage: { skin: 'grammar-mage', hat: 'wizard-hat' },
   knight: { skin: 'honor-knight', hat: 'steel-helm' }
 };
-const COVERED_HATS = new Set(['feather-beret', 'wizard-hat', 'classy-hat']);
+const COVERED_HATS = new Set(['feather-beret', 'wizard-hat', 'classy-hat', 'straw-hat']);
 const OPEN_CROWNS = new Set(['gold-crown']);
 
 const heldItem = (id) => Boolean(id) && !['no-weapon', 'no-shield'].includes(id) && Boolean(getShopItem(id));

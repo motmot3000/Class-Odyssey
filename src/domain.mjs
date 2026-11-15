@@ -142,6 +142,7 @@ export const HATS = [
   { id: "wizard-hat", name: "Wizard Hat", minLevel: 3, price: 30, description: "A tall pointed wizard hat." },
   { id: "classy-hat", name: "Classy Hat", minLevel: 5, price: 55, description: "A refined black top hat." },
   { id: "steel-helm", name: "Helmet", minLevel: 7, price: 75, description: "Horned steel knight helmet." },
+  { id: "straw-hat", name: "Straw Hat", minLevel: 8, price: 80, description: "A wide woven straw hat with a red band." },
   { id: "gold-crown", name: "King's Crown", minLevel: 10, price: 100, description: "A jewelled gold crown for the greatest heroes." }
 ];
 
