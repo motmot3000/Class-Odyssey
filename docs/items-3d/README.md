@@ -95,6 +95,12 @@ Set the same override for both commands. The renderer also reads the stylized
 catalogue for live fallback portraits. `--portraits-only` limits both scripts
 to portraits; the renderer receives script arguments after Blender's `--`.
 
+A full render rebuilds `previews/manifest.json` from the equipment catalogue
+only, so it drops the companion entries written by `tools/build-pets.py`. After
+the finalizer, copy those `pet` entries back from the previous manifest (their
+WebPs are untouched): the preview test expects every modeled item, companions
+included.
+
 `previews/manifest.json` binds product images to the catalogue SHA-256. Geometry
 changes require new previews, not merely a cache-version bump. The finalizer
 fits item silhouettes into 84% of a square frame; `--normalize-only` reframes
