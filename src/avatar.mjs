@@ -55,11 +55,12 @@ const GOLD    = { base: "#C0913E", dark: "#8F692A", lite: "#E2BC70", line: "#5A3
 const LEATHER = { base: "#6B4A2E", dark: "#4A3220", lite: "#8A6440", line: "#2A1B10" };
 const HOSE    = { base: "#5A4C3E", dark: "#40352A", lite: "#75654F", line: "#241D15" };
 const WOOD    = { base: "#7A5A38", dark: "#573F26", lite: "#96754C", line: "#2E2013" };
+const STRAW   = { base: "#D9B66A", dark: "#B08C4C", lite: "#E6CB88", line: "#5E4520" };
 
 const MATERIAL_LINES = new Map();
 for (const material of [
   ...Object.values(TONES), ...Object.values(HAIR_PALETTES), ...Object.values(CLOTHS), CLOAK,
-  MAIL, STEEL, GOLD, LEATHER, HOSE, WOOD
+  MAIL, STEEL, GOLD, LEATHER, HOSE, WOOD, STRAW
 ]) {
   for (const color of [material.base, material.dark, material.lite]) {
     MATERIAL_LINES.set(color, material.line);
@@ -90,7 +91,8 @@ const HEADGEAR = {
   "wizard-hat": "wizard",
   "gold-crown": "crown",
   "steel-helm": "helm",
-  "classy-hat": "tophat"
+  "classy-hat": "tophat",
+  "straw-hat": "straw"
 };
 /* Eyewear is an accessory: it is drawn over whichever hat is worn. */
 const EYEWEAR = {
@@ -533,8 +535,9 @@ function heroShapes(opt) {
   const H = [];
 
   /* Les longueurs tombent DERRIÈRE la tête : la nuque les cache à la racine
-     et elles n'empiètent jamais sur le visage. */
-  if (head !== "helm" && head !== "hood") H.push(...backHair(cut, opt.girl, hair));
+     et elles n'empiètent jamais sur le visage. La calotte basse du chapeau
+     de paille couvre le chignon, comme la variante 3D « covered ». */
+  if (head !== "helm" && head !== "hood" && !(head === "straw" && cut === "chignon")) H.push(...backHair(cut, opt.girl, hair));
 
   if (head === "hood") H.push(p("M72,58 C68,24 84,6 100,6 C116,6 132,24 128,58 C128,76 121,94 112,102 L88,102 C79,94 72,76 72,58 Z", CLOAK.base));
   H.push(p("M100,22 C116,22 124,35 123,51 C122,68 113,80 100,84 C87,80 78,68 77,51 C76,35 84,22 100,22 Z", T.base));
@@ -752,7 +755,7 @@ function hairShapes(cut, head, girl, HAIR) {
   if (head === "helm" || head === "hood") return [];
   if (cut === "chauve") return [];
 
-  const capped = head === "wizard" || head === "crown" || head === "tophat";
+  const capped = head === "wizard" || head === "crown" || head === "tophat" || head === "straw";
   if (capped) {
     const S = cut === "boucle" ? [] : underHat(girl, HAIR);
     if (cut === "boucle") {
@@ -963,6 +966,25 @@ function headgearShapes(head) {
     S.push(fold("M85,9 C88,7 92,6 96,6", "#5E6372", 2.2, 0.7));
     S.push(c(113, 32, 3.2, GOLD.base, { sw: 1.1 }));
     S.push(p("M115,29 C122,20 129,17 135,17 C130,22 125,28 118,33 Z", "#8E3230"));
+  } else if (head === "straw") {
+    /* Wide woven brim with lifted sides, low dome, red band, bow on the
+       wearer's left. The front of the brim stops above the brow line. */
+    S.push(p("M56,32.5 C62,27 81,26 100,26 C119,26 138,27 144,32.5 C138.5,38 121,41 100,41 C79,41 61.5,38 56,32.5 Z", STRAW.base));
+    S.push(fold("M67,30.5 C80,35.5 120,35.5 133,30.5", STRAW.dark, 1, 0.4));
+    S.push(fold("M61.5,32.8 C73,39.3 127,39.3 138.5,32.8", STRAW.dark, 1.1, 0.55));
+    S.push(fold("M58.5,34.2 C68,41.2 132,41.2 141.5,34.2", STRAW.lite, 1.4, 0.85));
+    S.push(p("M79,33.5 C78,21.5 87,13.5 100,13.5 C113,13.5 122,21.5 121,33.5 C110,36.5 90,36.5 79,33.5 Z", STRAW.base));
+    S.push(p("M113,16.5 C119,20.5 121.5,26.5 121,33.5 C119,34.3 117,34.8 114.5,35.2 C116,28.5 115.5,22 113,16.5 Z", STRAW.dark));
+    S.push(fold("M82,21.5 C90,24 110,24 118,21.5", STRAW.dark, 1, 0.45));
+    S.push(fold("M88,16 C95,17.5 105,17.5 112,16", STRAW.dark, 1, 0.4));
+    S.push(fold("M84,24.5 C85.5,19.5 90,16 96,15", STRAW.lite, 2, 0.85));
+    S.push(p("M79,27.5 C90,31 110,31 121,27.5 L121,34 C110,37.5 90,37.5 79,34 Z", CLOTHS.ecarlate.base));
+    S.push(fold("M81,31 C90,33.8 101,34.3 108,33.9", CLOTHS.ecarlate.lite, 1.4, 0.8));
+    S.push(p("M115.5,34 C114.8,36 113.9,37.8 112.7,39.3 L115,39.1 L116,40.2 C117,38.2 117.7,36.2 118,34 Z", CLOTHS.ecarlate.dark));
+    S.push(p("M118.3,34 C119.7,35.8 121.4,37.2 123.8,38.4 L124.4,36 C122.6,35.3 120.9,34.3 119.6,33 Z", CLOTHS.ecarlate.dark));
+    S.push(p("M117,32.3 C112.5,27.8 108,28.8 108.5,32.1 C109,35.3 113,35.1 117,32.3 Z", CLOTHS.ecarlate.base));
+    S.push(p("M117,32.3 C121.5,27.8 126,28.8 125.5,32.1 C125,35.3 121,35.1 117,32.3 Z", CLOTHS.ecarlate.base));
+    S.push(c(117, 32.3, 2.4, CLOTHS.ecarlate.dark, { sw: 1.1 }));
   } else if (head === "crown") {
     S.push(p("M76,34 L75,11 L88,23 L100,4 L112,23 L125,11 L124,34 Z", GOLD.base));
     S.push(p("M76,29 C88,35 112,35 124,29 L124,39 C113,45 87,45 76,39 Z", GOLD.dark));
