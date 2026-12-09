@@ -38,11 +38,14 @@ def manifest_revision(path):
     return json.loads(path.read_text())['appearanceRevision']
 
 
+existing_pets = {}
+if (OUT/'manifest.json').exists():
+    existing_pets = {k: v for k, v in json.loads((OUT/'manifest.json').read_text()).get('items', {}).items() if v.get('slot') == 'pet'}
 report = {
     'revision': manifest_revision(ROOT/'assets/items-3d/manifest.json'),
     'catalogueSha256': hashlib.sha256((ROOT/'assets/items-3d/catalogue.glb').read_bytes()).hexdigest(),
     'renderSource': 'catalogue.blend',
-    'items': {}, 'portraits': {}
+    'items': dict(existing_pets), 'portraits': {}
 }
 PORTRAITS_ONLY = '--portraits-only' in sys.argv
 if PORTRAITS_ONLY:
@@ -97,17 +100,17 @@ def render(path):
     print('PREVIEW_READY', path, flush=True)
 
 
-ids = sorted({(obj['shop_slot'],obj['shop_id']) for obj in meshes if obj['shop_slot'] in ['outfit','hat','weapon','shield','hair','accessory']})
+ids = sorted({(obj['shop_slot'],obj['shop_id']) for obj in meshes if obj['shop_slot'] in ['outfit','hat','weapon','shield','hair','accessory','shoes']})
 for slot, item in ([] if PORTRAITS_ONLY else ids):
-    selected = set_visibility(lambda obj: obj.get('fit_persona') == 'male' and obj.get('shop_slot') == slot and obj.get('shop_id') == item and obj.get('hat_fit','open') == 'open' and obj.get('arm_pose') in (None, 'straight'))
+    selected = set_visibility(lambda obj: obj.get('fit_persona') == 'male' and obj.get('shop_slot') == slot and obj.get('shop_id') == item and obj.get('hat_fit','open') == 'open' and obj.get('arm_pose') in (None, 'straight') and obj.get('back_fit', 'close') == 'close')
     if not selected: raise ValueError(f'No meshes for {item}')
     assert all(obj.get('shop_slot') not in ['core','persona'] for obj in selected)
-    frame(selected, 320, 320, 'ear' if item in ('elf-ears', 'pierced-ears') else None)
+    frame(selected, 320, 320, 'ear' if item == 'elf-ears' else None)
     render(f'items/{item}.png')
     report['items'][item] = {'slot':slot,'file':f'items/{item}.webp','meshCount':len(selected),'containsBody':False}
 
 for persona, hair in [('male','short'),('female','long')]:
-    defaults = {'core':'base','persona':persona,'outfit':'starter','hair':hair}
+    defaults = {'core':'base','persona':persona,'outfit':'starter','hair':hair,'shoes':'classic-shoes'}
     selected = set_visibility(lambda obj: obj.get('fit_persona') == persona and defaults.get(obj.get('shop_slot')) == obj.get('shop_id') and obj.get('hat_fit','open') == 'open' and open_hands(obj))
     frame(selected,768,1152,front=True)
     render(f'portraits/{persona}.png')

@@ -1,16 +1,17 @@
 /* One 3D engine for the whole app: hero sheet, workshop, shop AND the hero
- * card portraits. The Blender catalogue (~190 MB) is downloaded and uploaded
- * to the GPU once; portraits are snapshots of the same canvas, and the sheet
- * moves that canvas into its dais. Between sheets the canvas waits in a
- * stable, sized, invisible host so snapshots always have a real size.
+ * card portraits. The runtime catalogue (meshopt-compressed, ~90 MB) is
+ * downloaded and uploaded to the GPU once; portraits are snapshots of the
+ * same canvas, and the sheet moves that canvas into its dais. Between sheets
+ * the canvas waits in a stable, sized, invisible host so snapshots always
+ * have a real size.
  * Host identity protects navigation; resource generations protect retries.
  */
 
 import { t } from "./i18n.mjs";
-import { BASE_CATALOGUE_URL, DEFAULT_LOOK, VIEWER_REVISION } from "./items-3d-model.mjs";
+import { RUNTIME_CATALOGUE_URL, DEFAULT_LOOK, VIEWER_REVISION } from "./items-3d-model.mjs";
 import { createSharedResource } from "./shared-resource.mjs";
 
-const GLB_URL = BASE_CATALOGUE_URL;
+const GLB_URL = RUNTIME_CATALOGUE_URL;
 let runtime;
 let currentHost = null;
 let engineHost = null;
@@ -138,7 +139,8 @@ export function mountOdysseyViewer(host, look) {
       instance.element.style.visibility = 'hidden';
       if (instance.element.parentElement !== host) host.append(instance.element);
       instance.element.setAttribute("aria-label", t("view.keyboard"));
-      instance.applyState(look);
+      // An empty or unreadable look (retry, missing data-look) would hide the whole hero.
+      instance.applyState({ ...DEFAULT_LOOK, ...look });
       instance.setVisible(true);
       if (viewerAngle !== "free") instance.setAngle(viewerAngle);
       instance.setRotation(Boolean(viewerRotating));

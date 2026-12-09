@@ -1,16 +1,24 @@
 """Correct and export the two basic game characters from the wardrobe source.
 
-blender --background assets/wardrobe/wardrobe.blend --python tools/blender/build_base_characters.py
+git show 15f1693:assets/wardrobe/wardrobe.blend > /tmp/wardrobe-source.blend
+blender --background /tmp/wardrobe-source.blend --python tools/blender/build_base_characters.py
+The source is the original wardrobe scene (A-pose rig, one shared body):
+assets/wardrobe/wardrobe.blend is now the rebuilt dressing room and is refused.
 The source file is not overwritten. Outputs live in assets/characters-base/.
 """
 import bpy
 import bmesh
+import hashlib
 import math
 import json
 import os
 from pathlib import Path
 from mathutils import Matrix, Quaternion, Vector
 
+SOURCE_SHA256='0831913e0e403eecdc9bd25b9425933e728d119fc132c9958ea210cdbb0e2cae'
+if hashlib.sha256(Path(bpy.data.filepath).read_bytes()).hexdigest()!=SOURCE_SHA256:
+    raise RuntimeError(f'{bpy.data.filepath} is not the wardrobe source scene (sha256 {SOURCE_SHA256[:12]}...): '
+                       'git show 15f1693:assets/wardrobe/wardrobe.blend > /tmp/wardrobe-source.blend')
 ROOT=Path(__file__).resolve().parents[2]
 TEXTURES=ROOT/'assets/characters-base/textures'
 OUT=Path(os.environ.get('BASE_OUTPUT',str(ROOT/'assets/characters-base')))
@@ -268,7 +276,9 @@ def build(gender):
         configure_tone(collection.objects,gender,tone)
         bpy.ops.object.select_all(action='DESELECT')
         for obj in collection.objects:obj.select_set(True)
-        bpy.ops.export_scene.gltf(filepath=str(OUT/(gender+'-'+tone+'.glb')),export_format='GLB',use_selection=True,export_apply=True,export_yup=True,export_animations=False,export_extras=True)
+        # Only this character's scene: objects left selected in the wardrobe
+        # source and the previous character would otherwise ship as extra scenes.
+        bpy.ops.export_scene.gltf(filepath=str(OUT/(gender+'-'+tone+'.glb')),export_format='GLB',use_selection=True,use_active_scene=True,export_apply=True,export_yup=True,export_animations=False,export_extras=True)
         scene.render.resolution_x=512;scene.render.resolution_y=896;scene.render.resolution_percentage=100
         scene.render.filepath=str(OUT/(gender+'-'+tone+'.png'));bpy.ops.render.render(write_still=True)
         info['variants'][tone]={'model':gender+'-'+tone+'.glb','portrait':gender+'-'+tone+'.webp','portraitSmall':gender+'-'+tone+'-small.webp'}

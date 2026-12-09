@@ -231,7 +231,11 @@ for obj in character.objects:
             co.z = co.z*1.03 if co.z < .3 else (.309+(co.z-.3)*1.6 if co.z < .7 else .949+(co.z-.7)*1.06)
         vertex.co = co
     obj.matrix_world = Matrix.Identity(4)
-bpy.ops.export_scene.gltf(filepath=str(OUT/'ranger-playful.glb'), export_format='GLB', use_selection=True, export_apply=True, export_yup=True, export_animations=False)
+# The soles start 12.9 mm up once reshaped: rest the whole figure on the ground.
+ground = min(vertex.co.z for obj in character.objects for vertex in obj.data.vertices)
+for obj in character.objects:
+    obj.data.transform(Matrix.Translation((0, 0, -ground)))
+bpy.ops.export_scene.gltf(filepath=str(OUT/'ranger-playful.glb'), export_format='GLB', use_selection=True, use_active_scene=True, export_apply=True, export_yup=True, export_animations=False)
 triangles = sum(len(obj.data.polygons) and sum(len(p.vertices)-2 for p in obj.data.polygons) for obj in character.objects)
 scene['art_direction'] = 'Jeune éclaireur: a simple stylized adolescent adventurer, approximately four heads tall, relaxed asymmetric stance, small calm eyes, subtle smile, matte fern-green tunic, understated ochre scarf and brass lantern. Approachable video-game character, neither epic realism nor a child mascot.'
 scene['source_costume'] = 'Class Odyssey: vocab-ranger, shadow-hood, lore-lantern'

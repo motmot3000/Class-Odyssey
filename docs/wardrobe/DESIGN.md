@@ -104,7 +104,7 @@ Finition indépendante **rapportée : ship**, après l’unique correction ARIA 
 
 Vérifications **rapportées**, non rejouées ici : 36 combinaisons personnage × tenue × objet × sac à dos confrontées à l’inventaire GLB, aucun rechargement du modèle pendant les choix ; les trois couleurs Base sont une dimension distincte.
 
-Export contrôlé Mila / Éclaireur / lanterne / sac à dos : **40 meshes, 0 skins**, tags de sélection exacts `gender=female`, `outfit=explorer`, `item=lantern`, `pack=on`. Fallback/retry testé, aucun overflow à 390 px, provenance de 17 rasters vérifiée avec 0 manquant.
+Export contrôlé Mila / Éclaireur / lanterne / sac à dos (2026-12-07, pose du jeu) : **37 meshes, 0 skins**, uniquement des pièces sans persona ou `wardrobe_persona=female`, sac ajusté `wardrobe_outfit=explorer`, haut nommé « Explorer • cream undershirt ». Fallback/retry testé, aucun overflow à 390 px, provenance de 17 rasters vérifiée avec 0 manquant.
 
 Captures finales consultées (dossier local non versionné `.impeccable/review/`) : `wardrobe-noa.png`, `wardrobe-mila-explorer.png`, `wardrobe-traveller.png`, `wardrobe-backpack.png`, `wardrobe-mobile.png`, `wardrobe-mobile-live.png`, `wardrobe-face-mobile.png`.
 
@@ -137,7 +137,7 @@ Sur ordinateur : conteneur principal de 1384 px maximum, marges internes de 32 p
 ## Elevation & Depth
 Interface presque plate : bordures fines et niveaux de teinte, sans ombres de cartes. La scène utilise un halo radial crème–sauge ; l’éclairage 3D de studio et une ombre au sol très légère (opacité 0,06) ancrent le personnage.
 
-Les seuls `box-shadow` d’interface sont les anneaux des couleurs et la petite ombre du curseur de sac à dos ; leurs valeurs exactes sont dans le sidecar. Le rendu conserve la pose A statique, sans animation de squelette.
+Les seuls `box-shadow` d’interface sont les anneaux des couleurs et la petite ombre du curseur de sac à dos ; leurs valeurs exactes sont dans le sidecar. Le rendu conserve la pose statique du jeu (bras abaissés de 82°), sans animation de squelette.
 
 ## Shapes
 Coins modérés : scène ample (`stage`, puis `stage-mobile`), cartes de choix (`choice`), actions et objets (`action`), barre de vues (`compact`) et segments (`view`). Traits de 1 px ; avatars, points et pastilles circulaires.
@@ -146,10 +146,10 @@ Icônes SVG en traits arrondis, vêtements en silhouettes légèrement remplies 
 
 ## Components
 - **Choix :** Noa (`male`, cheveux courts châtains, yeux ambrés) ou Mila (`female`, carré auburn, yeux verts) ; Essentiel (`base`), Éclaireur (`explorer`) ou Voyageur (`traveller`). Cartes claires, contour renforcé au survol, sélection teintée avec coche ou point ; groupes nommés et boutons `aria-pressed`.
-- **Équipement :** Sauge/Brume/Sable seulement quand Essentiel est actif ; ceinture exclusive Aucun/Sacoche/Lanterne ; sac à dos natif coché/décoché, indépendant. Les choix filtrent les vrais objets par `wardrobe_slot` / `wardrobe_variant` et recolorent les matériaux `Dye`, sans recharger le GLB.
+- **Équipement :** Sauge/Brume/Sable seulement quand Essentiel est actif ; ceinture exclusive Aucun/Sacoche/Lanterne ; sac à dos natif coché/décoché, indépendant. Les choix filtrent les vrais objets par `wardrobe_slot` / `wardrobe_variant`, `wardrobe_persona` et `wardrobe_outfit`, recolorent les matériaux `Dye` et teintent le haut unique de chaque corps pour Éclaireur et Voyageur, sans recharger le GLB.
 - **Inspection :** Face, ¾, Dos, Tenue, Visage ; glissement horizontal pour tourner librement, défilement vertical préservé (`pan-y`). Rotation volontaire, initialement arrêtée (0,27 rad/s) ; vue prédéfinie ou glissement l’arrêtent. Le nom accessible « Rotation automatique » subsiste quand son texte visuel est masqué sous 1100 px.
 - **Rendu :** à la demande, boucle continue seulement pendant la rotation ; arrêt hors vue, onglet masqué ou contexte WebGL perdu. DPR plafonné à 1,7 ; préférences de mouvement réduit appliquées aux transitions CSS, rotation toujours commandée explicitement.
-- **Actions :** export vert plein de la combinaison visible (`onlyVisible:true`), module d’export chargé à la demande, état occupé et message de résultat ; réinitialisation discrète vers Noa/Essentiel/Sauge/sans objet/sans sac, vue ¾ et rotation arrêtée. GLB web et export en pose A statique ; rig conservé dans le `.blend` éditable.
+- **Actions :** export vert plein de la combinaison visible (`onlyVisible:true`), module d’export chargé à la demande, état occupé et message de résultat ; réinitialisation discrète vers Noa/Essentiel/Sauge/sans objet/sans sac, vue ¾ et rotation arrêtée. GLB web et export en pose statique du jeu ; rig conservé dans le `.blend` éditable.
 - **Disponibilité :** contrôles désactivés pendant chargement/export, progression et messages `role="status"` / `aria-live="polite"`. Échec initial : portrait Blender et bouton Réessayer ; perte du contexte : portrait et demande de rechargement. L’aperçu de secours représente Essentiel, pas la combinaison équipée.
 - **Accès :** lien d’évitement, fieldsets/légendes, libellé du viewer synchronisé, focus vert de 2 px décalé de 4 px ; sources dépliables et téléchargement Blender en pied de page.
 

@@ -2,8 +2,13 @@
   "sourceBranch": "motmot3000/test-modelisation",
   "sourceDirectory": "assets/characters-base/",
   "revision": "base-v2-2026-09",
-  "snapshots": ["boy-medium.glb", "girl-medium.glb", "manifest.json"],
-  "purpose": "Local, reproducible snapshots of the delivered welded character bases and their attachment contract, used to rebuild the equipment catalogue.",
+  "sha256": {
+    "boy-medium.glb": "3d025eb3aec0d2612b0d2484ecf6d24d6edd0342b824a362b28183dec03c02ba",
+    "girl-medium.glb": "50851d18493a82b530ae100761ed67818ac8c1d20041f523a95c6a728d510765",
+    "manifest.json": "d43cf97305fe12a72a5b4342b9bd304bf019e60d0b31bbd264878a1386de0e5a"
+  },
+  "purpose": "Pins of the delivered welded character bases and their attachment contract, read in place from assets/characters-base/ to rebuild the equipment catalogue. tools/build-items-3d.py refuses a base or contract whose SHA-256 differs; re-pin only after a reviewed change of the bases.",
+  "history": "Byte-identical copies of these three files used to live in this folder. On 2026-12-07 the bases were reduced to their default glTF scene with tools/prune-glb-scenes.py (same nodes, meshes, materials, images and accessor bytes) and the copies were removed. Previous SHA-256: boy-medium.glb 5988af9084b11c3717c3c7e21e932725f013bd1c2aeb63bdf82979f5937036ff, girl-medium.glb 97b2dc79bcc01e4ecba10fc18e2de659674dffd50b87e38dd328846d5bb232e7.",
   "credit": "Source morphology: Nintendo / The Models Resource — Trikeboy. Base-character adaptation, neck repair and source hair: Class Odyssey study.",
   "coordinates": "+Y up, +Z front, metres, origin on the ground between the feet; quaternions xyzw. Left and right are anatomical."
 }

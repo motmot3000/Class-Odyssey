@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { visiblePart, HAIR_PALETTE, EYE_PALETTE, CATALOGUE_REVISION, PETS_CATALOGUE_URL, SKIN_TONE_COLORS, SKIN_TONE_NEUTRAL } from './items-3d-model.mjs';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { visiblePart, HAIR_PALETTE, EYE_PALETTE, PETS_CATALOGUE_URL, SKIN_TONE_COLORS, SKIN_TONE_NEUTRAL } from './items-3d-model.mjs';
 
 /* Shared portrait frame, in metres (glTF: Y up, hero faces +Z, feet at 0).
  * Tallest headwear (wizard hat) reaches 2.09 m; the widest hand items stay
@@ -68,19 +69,34 @@ function skinTint(tone) {
   return skinTints.get(key);
 }
 
+// The studio lighting is baked on the GPU and dies with a lost context: bake it again on restore.
+function bakeEnvironment(renderer) {
+  const room = new RoomEnvironment();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const target = pmrem.fromScene(room, .04);
+  room.dispose(); pmrem.dispose();
+  return target;
+}
+
 function disposeModel(model) {
   const geometries = new Set(), materials = new Set(), textures = new Set();
   model?.traverse(obj => {
     if (obj.geometry) geometries.add(obj.geometry);
     for (const mat of (Array.isArray(obj.material) ? obj.material : [obj.material]).filter(Boolean)) materials.add(mat);
   });
-  for (const material of materials) for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+  for (const material of materials) {
+    for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+    if (material.userData?.irisSource?.isTexture) textures.add(material.userData.irisSource);
+  }
   geometries.forEach(geometry => geometry.dispose());
   materials.forEach(material => material.dispose());
   textures.forEach(texture => texture.dispose());
 }
 
-export async function createItemsViewer(container, initialLook, { onProgress, onError, onFreeView, modelURL = `/assets/items-3d/catalogue.glb?v=${CATALOGUE_REVISION}`, theme = 'light' } = {}) {
+export async function createItemsViewer(container, initialLook, { onProgress, onError, onRestore, onFreeView, modelURL, theme = 'light' } = {}) {
+  // No default: the authoring catalogues weigh hundreds of megabytes, so the
+  // caller names the one to download (RUNTIME_CATALOGUE_URL for live pages).
+  if (!modelURL) throw new TypeError('createItemsViewer needs a modelURL');
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -88,12 +104,9 @@ export async function createItemsViewer(container, initialLook, { onProgress, on
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, .02, 30);
-  const room = new RoomEnvironment();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const environment = pmrem.fromScene(room, .04);
+  let environment = bakeEnvironment(renderer);
   scene.environment = environment.texture;
   scene.environmentIntensity = .65;
-  room.dispose(); pmrem.dispose();
   const hemi = new THREE.HemisphereLight(0xfff7e6, 0xb0bea5, .9);
   scene.add(hemi);
   const lights = [[0xffeed6, 2.4, [-3, 6, 4]], [0xe4eeff, 1.3, [3, 2, -2]], [0xfff5e8, .7, [2, 2, 4]]].map(([color, intensity, position]) => {
@@ -118,15 +131,18 @@ export async function createItemsViewer(container, initialLook, { onProgress, on
   };
   let model;
   try {
-    const loader = new GLTFLoader();
+    // The runtime catalogue is EXT_meshopt_compression encoded; plain
+    // catalogues (pets, ?model= reviews) load unchanged.
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const gltf = await loader.loadAsync(modelURL, event => { if (event.total) onProgress?.(Math.round(event.loaded / event.total * 90)); });
     model = gltf.scene;
     // Load once alongside the hero: all subsequent previews and snapshots are
     // synchronous, including switching pets while a portrait is being baked.
-    const pets = await loader.loadAsync(PETS_CATALOGUE_URL);
-    model.add(pets.scene);
+    // A missing companion catalogue must not cost the hero itself.
+    try { model.add((await loader.loadAsync(PETS_CATALOGUE_URL)).scene); }
+    catch (error) { console.warn('Pets catalogue unavailable:', error); }
     onProgress?.(100);
-  } catch (error) { disposeModel(model); environment.dispose(); ground.geometry.dispose(); ground.material.dispose(); renderer.dispose(); throw error; }
+  } catch (error) { disposeModel(model); environment.dispose(); ground.geometry.dispose(); ground.material.dispose(); renderer.dispose(); renderer.forceContextLoss(); throw error; }
   scene.add(model);
   model.userData.source_credit = 'Noa/Mila — characters-base, base-v2-2026-09, test-modelisation. Source morphology: Nintendo / The Models Resource — Trikeboy. Welded bases and anchor-fitted equipment: Class Odyssey study.';
   let look = { ...initialLook };
@@ -280,7 +296,11 @@ export async function createItemsViewer(container, initialLook, { onProgress, on
     // Resizing clears the drawing buffer. Repaint atomically, even while the
     // visibility observer is catching up with a viewport/orientation change.
     if (!lost) { placeCamera(); renderer.render(scene, camera); }
-    requestDraw();
+  }
+  // At most one resize per frame, whatever the observer reports.
+  let resizeFrame;
+  function scheduleResize() {
+    if (!resizeFrame) resizeFrame = requestAnimationFrame(() => { resizeFrame = undefined; resize(); });
   }
   let pointer;
   const canvas = renderer.domElement;
@@ -291,7 +311,22 @@ export async function createItemsViewer(container, initialLook, { onProgress, on
     if (Math.abs(delta) > .3) { rotating = false; angle = 'free'; yaw -= delta * .008; onFreeView?.(); requestDraw(); }
   });
   for (const type of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(type, () => { pointer = undefined; });
+  // The canvas announces arrow keys; a pointer-only rotation made that promise
+  // false for keyboard and switch users.
+  canvas.tabIndex = 0;
+  canvas.addEventListener('keydown', event => {
+    const step = event.key === 'ArrowLeft' ? -0.12 : event.key === 'ArrowRight' ? 0.12 : 0;
+    if (!step) return;
+    event.preventDefault();
+    rotating = false; angle = 'free'; yaw -= step; onFreeView?.(); requestDraw();
+  });
   renderer.domElement.addEventListener('webglcontextlost', event => { event.preventDefault(); lost = true; setActive(false); onError?.('La session 3D a été interrompue. Rechargez la page pour reprendre.'); });
+  // A lost context is usually restorable: keep the viewer instead of a dead canvas.
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    if (disposed) return;
+    environment = bakeEnvironment(renderer); scene.environment = environment.texture;
+    lost = false; setActive(true); resize(); onRestore?.();
+  });
   async function exportLook(itemsOnly = false) {
     const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
     try {
@@ -303,7 +338,7 @@ export async function createItemsViewer(container, initialLook, { onProgress, on
   applyLook(initialLook);
   setTheme(theme);
   container.append(canvas);
-  const observer = new ResizeObserver(resize); observer.observe(canvas); resize();
+  const observer = new ResizeObserver(scheduleResize); observer.observe(canvas); resize();
   return {
     element: canvas,
     applyLook,
@@ -361,9 +396,13 @@ export async function createItemsViewer(container, initialLook, { onProgress, on
       active = false;
       observer.disconnect();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(resizeFrame);
       disposeModel(model);
       environment.dispose(); ground.geometry.dispose(); ground.material.dispose();
+      for (const texture of irisTextures.values()) texture.dispose();
+      irisTextures.clear();
       renderer.dispose();
+      renderer.forceContextLoss();
       canvas.remove();
     }
   };

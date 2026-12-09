@@ -77,10 +77,17 @@ const OUTFITS = {
   "black-mage":     { cloth: "ecarlate", role: "mage",      cape: true,   mail: false, emblem: true,  greaves: false },
   bard:             { cloth: "rose",     role: "scout",     cape: false,  mail: false, emblem: false, greaves: false },
   cartographer:     { cloth: "sarcelle", role: "ranger",    mantle: true, mail: false, emblem: false, greaves: false },
+  "soccer-kit":     { cloth: "azur",     role: "scout",     cape: false,  mail: false, emblem: false, greaves: false },
   healer:           { cloth: "ivoire",   role: "mage",      mantle: true, cape: false, mail: false, emblem: true,  greaves: false },
   alchemist:        { cloth: "ambre",    role: "mage",      mantle: true, cape: true,  mail: false, emblem: true,  greaves: false },
   "horse-keeper":   { cloth: "bordeaux", role: "knight",    cape: true,   mail: true,  emblem: true,  greaves: true },
   "honor-knight":   { cloth: "azur",     role: "knight",    cape: true,   mail: true,  emblem: true,  greaves: true },
+  scholar:          { cloth: "bordeaux", role: "mage",      cape: false,  mail: false, emblem: true,  greaves: false },
+  pirate:           { cloth: "azur",     role: "ranger",    cape: false,  mail: false, emblem: true,  greaves: false },
+  druid:            { cloth: "sinople",  role: "ranger",    mantle: true, mail: false, emblem: true,  greaves: false },
+  viking:           { cloth: "azur",     role: "keeper",    mantle: true, mail: true,  emblem: true,  greaves: false },
+  tuxedo:           { cloth: "lin",      role: "scout",     cape: false,  mail: false, emblem: false, greaves: false },
+  samurai:          { cloth: "ecarlate", role: "knight",    cape: false,  mail: true,  emblem: true,  greaves: true },
   "grand-archmage": { cloth: "pourpre",  role: "archmage",  mantle: true, cape: true,  emblem: true,  greaves: false },
   "realm-sovereign":{ cloth: "ecarlate", role: "sovereign", cape: true,   mail: true,  emblem: true,  greaves: true }
 };
@@ -90,12 +97,15 @@ const HEADGEAR = {
   "wizard-hat": "wizard",
   "gold-crown": "crown",
   "steel-helm": "helm",
-  "classy-hat": "tophat"
+  "classy-hat": "tophat",
+  "santa-hat": "santa",
+  "straw-hat": "beret"
 };
 /* Eyewear is an accessory: it is drawn over whichever hat is worn. */
 const EYEWEAR = {
   "explorer-cap": "goggles",
-  sunglasses: "sunglasses"
+  sunglasses: "sunglasses",
+  "pirate-eyepatch": "sunglasses"
 };
 const HANDGEAR = {
   "no-weapon": "none",
@@ -116,8 +126,8 @@ const HAIRCUTS = {
   curly: "boucle",
   bun: "chignon",
   "medium-cut": "court",
-  braided: "tresse",
-  "royal-hair": "royal"
+  ponytail: "longue",
+  braided: "tresse"
 };
 
 /* ---------- helpers ---------- */
@@ -752,7 +762,7 @@ function hairShapes(cut, head, girl, HAIR) {
   if (head === "helm" || head === "hood") return [];
   if (cut === "chauve") return [];
 
-  const capped = head === "wizard" || head === "crown" || head === "tophat";
+  const capped = head === "wizard" || head === "crown" || head === "tophat" || head === "santa";
   if (capped) {
     const S = cut === "boucle" ? [] : underHat(girl, HAIR);
     if (cut === "boucle") {
@@ -963,6 +973,20 @@ function headgearShapes(head) {
     S.push(fold("M85,9 C88,7 92,6 96,6", "#5E6372", 2.2, 0.7));
     S.push(c(113, 32, 3.2, GOLD.base, { sw: 1.1 }));
     S.push(p("M115,29 C122,20 129,17 135,17 C130,22 125,28 118,33 Z", "#8E3230"));
+  } else if (head === "santa") {
+    /* Le bout retombe du côté gauche du héros, comme sur le modèle 3D. */
+    const red = { stroke: "#3D0A0F" };
+    const fur = { stroke: "#8C8577" };
+    S.push(p("M78,35 C79,21 89,6 106,3 C120,1 131,8 135,20 C131,18 127,15 122,14 C123,21 124,28 123,35 Z", "#A9202B", red));
+    S.push(p("M111,5 C120,5 129,11 134,19 C130,17 126,14 121,13 C122,20 123,27 122,34 L114,34 C116,24 116,13 111,5 Z", "#7C1620", red));
+    S.push(fold("M86,30 C88,19 95,9 104,5", "#C8424A", 2.2, 0.6));
+    S.push(c(135, 23, 6.2, "#F3EFE6", { ...fur, sw: 1.1 }));
+    S.push(p("M72,31 C86,26 114,26 128,31 C130,34 130,39 128,42 C114,46 86,46 72,42 C70,39 70,34 72,31 Z", "#F3EFE6", fur));
+    S.push(fold("M75,40 C88,43 112,43 125,40", "#D9D2C4", 1.6, 0.7));
+    S.push(p("M84,36 C80,33 77,33 75,35 C77,36 79,38 84,36 Z", "#2E6B3F", { stroke: "#173A22", sw: 0.9 }));
+    S.push(p("M84,36 C88,33 91,33 93,35 C91,36 89,38 84,36 Z", "#2E6B3F", { stroke: "#173A22", sw: 0.9 }));
+    S.push(c(83, 37.5, 1.6, "#C8202D", { noStroke: true }));
+    S.push(c(85.6, 37.8, 1.6, "#C8202D", { noStroke: true }));
   } else if (head === "crown") {
     S.push(p("M76,34 L75,11 L88,23 L100,4 L112,23 L125,11 L124,34 Z", GOLD.base));
     S.push(p("M76,29 C88,35 112,35 124,29 L124,39 C113,45 87,45 76,39 Z", GOLD.dark));
@@ -1109,12 +1133,14 @@ const ITEM_CROPS = {
   tone: "54 18 92 150",
   hat: "50 2 100 92",
   sunglasses: "70 30 60 45",
+  "pirate-eyepatch": "70 30 60 45",
   "explorer-cap": "66 12 68 40",
   face: "76 30 48 52",
   evil: "76 30 48 52",
   hair: "60 2 80 80",
   hairColor: "64 -4 72 96",
   weapon: "116 60 72 190",
+  shoes: "46 218 108 82",
   bespoke: "40 40 120 120",
   "pencil-sword": "120 48 56 184",
   "word-wand": "106 44 76 190",
@@ -1132,8 +1158,8 @@ const ITEM_CROPS = {
   bald: "64 -4 72 96",
   curly: "56 -8 88 100",
   bun: "60 -8 80 100",
-  braided: "56 -4 88 108",
-  "royal-hair": "54 -6 92 160"
+  ponytail: "56 -6 88 156",
+  braided: "56 -4 88 108"
 };
 
 export function renderItemArt(item, pupil) {

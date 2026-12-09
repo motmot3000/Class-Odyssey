@@ -61,7 +61,7 @@ le port 5180 sur le même hôte.
 | `src/character-vector-lab.css` | Extension locale pour la comparaison SVG/3D et les gros plans |
 | `src/character-viewer.mjs` | Affichage WebGL, chargé au clic |
 | `assets/character-lab/ranger-playful.blend` | Scène du Jeune éclaireur, pièces et matériaux nommés |
-| `assets/character-lab/ranger-playful.glb` | Modèle stylisé autonome, 88 840 triangles |
+| `assets/character-lab/ranger-playful.glb` | Modèle stylisé autonome, 88 840 triangles, posé au sol (semelles à y = 0) |
 | `assets/character-lab/ranger-playful-portrait.webp` | Portrait du modèle stylisé rendu avec Cycles |
 | `assets/character-lab/ranger-playful-provenance.json` | Fabrication et origine de l’alternative stylisée |
 | `tools/blender/playful_ranger.py` | Modélisation, studio, export et rendu reproductibles |

@@ -1,10 +1,14 @@
 import { getShopItems, getShopItem } from './domain.mjs';
 import { renderHero } from './avatar.mjs';
-import { CATEGORIES, DEFAULT_LOOK, HAIR_PALETTE, EYE_PALETTE, PRESETS, lookFromParams, lookSummary, modeledItemIds, BASE_CATALOGUE_URL, BASE_PREVIEW_URL } from './items-3d-model.mjs';
+import { CATEGORIES, DEFAULT_LOOK, HAIR_PALETTE, EYE_PALETTE, PRESETS, lookFromParams, lookSummary, modeledItemIds, RUNTIME_CATALOGUE_URL, BASE_PREVIEW_URL } from './items-3d-model.mjs';
+import { titleItem, titleTier, titleBackdrop, titleTag } from './title-tag.mjs';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 let look = lookFromParams(new URLSearchParams(location.search));
+// The earned title is no 3D part: it frames the hero (backdrop, ribbon) as in the game.
+let title = titleItem(new URLSearchParams(location.search).get('title')).id;
+const TABS = [...CATEGORIES, { type: 'title', field: 'title', label: 'Titles' }];
 const reviewModel = new URLSearchParams(location.search).get('model');
 let category = 'outfit';
 let viewer;
@@ -18,12 +22,13 @@ const viewNames = { front: 'de face', quarter: 'de trois quarts', back: 'de dos'
 const names = { male: 'Noa', female: 'Mila' };
 
 $('#collection-count').textContent = `${modeledItemIds().length} modèles`;
-$('#categories').innerHTML = CATEGORIES.map(({ type, label }) => `<button type="button" data-category="${type}" aria-pressed="${type === category}">${label}</button>`).join('');
+$('#categories').innerHTML = TABS.map(({ type, label }) => `<button type="button" data-category="${type}" aria-pressed="${type === category}">${label}</button>`).join('');
 
 /* The loading poster is set here so it always points at the delivered base and
  * carries the revision: a plain baked URL stayed cached and the old character
  * flashed back on every refresh. */
 $('#poster').src = BASE_PREVIEW_URL;
+$('#title-backdrop').innerHTML = titleBackdrop();
 
 /* Open the companion app without putting credentials into a public URL.
  * The developer signs in through the same form as any other account. */
@@ -36,12 +41,16 @@ function setReady(ready) {
   $$('[data-persona], [data-preset], [data-angle], [data-category], #choices button, #rotate, #export, #export-kind, #reset, #compare').forEach(button => { button.disabled = !ready; });
 }
 
+function equipped(type) {
+  return type === 'title' ? title : look[CATEGORIES.find(entry => entry.type === type).field];
+}
+
 function renderChoices() {
-  const field = CATEGORIES.find(entry => entry.type === category).field;
+  const worn = equipped(category);
   $('#choices').innerHTML = getShopItems(category).map(item => `
-    <button class="choice" data-item="${item.id}" type="button" aria-pressed="${look[field] === item.id}" ${controlsReady ? '' : 'disabled'}>
+    <button class="choice" data-item="${item.id}" type="button" aria-pressed="${worn === item.id}" ${controlsReady ? '' : 'disabled'}>
       ${category === 'hairColor' ? `<span class="swatch" style="--hair-color:${HAIR_PALETTE[item.id]}" aria-hidden="true"></span>` : category === 'eyeColor' ? `<span class="swatch" style="--hair-color:${EYE_PALETTE[item.id]}" aria-hidden="true"></span>` : '<span class="selection-dot" aria-hidden="true"></span>'}
-      <span><strong>${item.name}</strong><small>Niveau ${item.minLevel}${look[field] === item.id ? ' · Équipé' : ''}</small></span>
+      <span><strong>${item.name}</strong><small>Niveau ${item.minLevel}${worn === item.id ? ' · Équipé' : ''}</small></span>
       <span class="price">${item.price ? `${item.price} pièces` : 'Gratuit'}</span>
     </button>`).join('');
 }
@@ -49,7 +58,7 @@ function renderChoices() {
 function sync() {
   const name = names[look.persona];
   const referenceFile = `${look.persona === 'female' ? 'girl' : 'boy'}-medium.glb`;
-  $('#reference-link').href = `/assets/items-3d/sources/${referenceFile}`;
+  $('#reference-link').href = `/assets/characters-base/${referenceFile}`;
   $('#reference-link').download = referenceFile;
   $('#reference-link').setAttribute('aria-label', `Télécharger la base de référence de ${name} (.glb)`);
   $('#character-name').textContent = name;
@@ -57,10 +66,15 @@ function sync() {
   $('#viewer').setAttribute('aria-label', `${name} — ${lookSummary(look)}, vue ${rotating ? 'en rotation' : viewNames[angle]}`);
   $$('[data-persona]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.persona === look.persona)));
   $$('[data-preset]').forEach(button => button.setAttribute('aria-pressed', String(Object.entries(PRESETS[button.dataset.preset]).every(([field, id]) => look[field] === id))));
-  $('#equipped-list').innerHTML = CATEGORIES.map(({ label, field }) => `<div><dt>${label}</dt><dd>${getShopItem(look[field]).name}</dd></div>`).join('');
+  const earned = titleItem(title);
+  $('#title-backdrop').dataset.titleId = earned.id;
+  $('#title-backdrop').dataset.titleTier = titleTier(earned);
+  $('#title-tag').innerHTML = titleTag(earned, earned.name);
+  $('#equipped-list').innerHTML = TABS.map(({ type, label }) => `<div><dt>${label}</dt><dd>${getShopItem(equipped(type)).name}</dd></div>`).join('');
   $('#svg-reference').innerHTML = renderHero({ id: '3d-reference', name, ...look, skinTone: look.tone, gender: look.persona === 'female' ? 'girl' : 'boy', face: 'smile' });
   const url = new URL(location.href);
   for (const [key, value] of Object.entries(look)) url.searchParams.set(key, value);
+  url.searchParams.set('title', title);
   history.replaceState(null, '', url);
   if (viewer) {
     const { pieces, triangles } = viewer.applyLook(look);
@@ -88,11 +102,13 @@ async function load() {
   try {
     const { createItemsViewer } = await import('./items-3d-viewer.mjs');
     viewer = await createItemsViewer($('#viewer'), look, {
-      // The workshop must mirror the deployed game: it loads the live base
-      // characters (character-stylized), never the older baked catalogue.
-      modelURL: reviewModel || BASE_CATALOGUE_URL,
+      // The workshop must mirror the deployed game: it loads the runtime build
+      // of the live base characters (character-stylized), never the older
+      // baked catalogue. ?model= can still name the Blender export to compare.
+      modelURL: reviewModel || RUNTIME_CATALOGUE_URL,
       onProgress: value => { $('#loading-status').textContent = `Chargement des modèles… ${value} %`; },
       onError: text => { setReady(false); $('#loading-status').textContent = text; $('#loading-status').hidden = false; $('#poster').hidden = false; $('#viewer canvas').hidden = true; $('#render-mode').textContent = 'Aperçu Blender'; },
+      onRestore: () => { $('#loading-status').hidden = true; $('#poster').hidden = true; $('#viewer canvas').hidden = false; setReady(true); sync(); syncView(); },
       onFreeView: () => { angle = 'free'; rotating = false; syncView(); }
     });
     $('#poster').hidden = true; $('#loading-status').hidden = true; setReady(true); sync(); syncView();
@@ -112,7 +128,8 @@ $('#categories').addEventListener('click', event => {
 $('#choices').addEventListener('click', event => {
   const button = event.target.closest('[data-item]'); if (!button || !viewer) return;
   const item = getShopItem(button.dataset.item);
-  look[CATEGORIES.find(entry => entry.type === item.type).field] = item.id;
+  if (item.type === 'title') title = item.id;
+  else look[CATEGORIES.find(entry => entry.type === item.type).field] = item.id;
   $('#action-status').textContent = ''; sync();
   $(`[data-item="${item.id}"]`).focus({ preventScroll: true });
 });
@@ -125,7 +142,7 @@ $$('[data-preset]').forEach(button => button.addEventListener('click', () => { l
 $$('[data-angle]').forEach(button => button.addEventListener('click', () => { angle = button.dataset.angle; rotating = false; compare = false; viewer.setAngle(angle); syncView(); }));
 $('#rotate').addEventListener('click', () => { rotating = !rotating; if (rotating) angle = 'free'; compare = false; viewer.setRotation(rotating); syncView(); });
 $('#compare').addEventListener('click', () => { compare = !compare; syncView(); });
-$('#reset').addEventListener('click', () => { look = { ...DEFAULT_LOOK }; angle = 'quarter'; rotating = false; compare = false; viewer.setAngle(angle); $('#action-status').textContent = ''; sync(); syncView(); });
+$('#reset').addEventListener('click', () => { look = { ...DEFAULT_LOOK }; title = titleItem().id; angle = 'quarter'; rotating = false; compare = false; viewer.setAngle(angle); $('#action-status').textContent = ''; sync(); syncView(); });
 $('#retry').addEventListener('click', load);
 $('#export').addEventListener('click', async () => {
   setReady(false);

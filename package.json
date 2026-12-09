@@ -16,6 +16,7 @@
     "start": "node --env-file-if-exists=.env server/server.mjs",
     "console": "node --env-file-if-exists=.env.console admin-console/server.mjs",
     "build:items-3d": "node tools/build-items-viewer.mjs",
+    "build:runtime-catalogue": "node tools/optimize-catalogue.mjs",
     "dev:items-3d": "node tools/serve-items-3d.mjs",
     "build:characters": "esbuild src/base-character-viewer.mjs --bundle --format=esm --minify --outfile=assets/characters-base/runtime/viewer.js",
     "build:odyssey": "esbuild src/odyssey-viewer.mjs --bundle --format=esm --minify --outfile=assets/odyssey/viewer.js",
@@ -30,6 +31,7 @@
     "three": "0.180.0"
   },
   "devDependencies": {
-    "esbuild": "0.25.10"
+    "esbuild": "0.25.10",
+    "meshoptimizer": "1.3.0"
   }
 }

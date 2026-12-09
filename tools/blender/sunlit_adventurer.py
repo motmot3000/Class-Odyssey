@@ -162,7 +162,7 @@ def build_body():
     material('Cap • deep leaf', '#26784B', .51, coat=.08)
     material('Cloth hem • sage', '#68AC69', .62, coat=.03)
     material('Hair • golden honey', '#F2AD20', .32, coat=.3)
-    material('Hair • amber undertone', '#D99229', .4, coat=.16)
+    material('Boots • amber seam stitching', '#D99229', .4, coat=.16)
     material('Boots • chestnut', '#98592E', .4, coat=.2)
     material('Belt • cocoa leather', '#6A412A', .57, coat=.05)
     material('Outsole • warm umber', '#49372A', .66, coat=.03)
@@ -183,7 +183,7 @@ def build_body():
         ell('Rounded boot vamp '+str(sign),(x,y-.071,.083),(.106,.164,.060),'Boots • chestnut')
         rings('Boot ankle '+str(sign),[(x,y,.1,.079,.082),(x,y,.14,.09,.09),(x,y+.015,.24,.075,.072),(x,y+.015,.278,.067,.065)],'Boots • chestnut',sub=2)
         rings('Turned boot cuff '+str(sign),[(x,y+.015,.267,.084,.079),(x,y+.015,.28,.091,.086),(x,y+.015,.31,.091,.086),(x,y+.015,.318,.085,.08)],'Boots • chestnut',sub=1)
-        stroke('Subtle boot seam '+str(sign),[(x-.061,y-.168,.115),(x,y-.201,.114),(x+.061,y-.168,.115)],.0025,'Hair • amber undertone')
+        stroke('Subtle boot seam '+str(sign),[(x-.061,y-.168,.115),(x,y-.201,.114),(x+.061,y-.168,.115)],.0025,'Boots • amber seam stitching')
     rings('Compact flared tunic',[(0,.016,.475,.18,.118),(0,.012,.49,.225,.147),(0,.008,.525,.248,.16),(0,.006,.61,.232,.153),(0,.006,.7,.213,.147),(0,.008,.8,.239,.157),(0,.01,.885,.222,.131),(0,.006,.949,.129,.09),(0,.006,.966,.084,.066)],'Tunic • fresh leaf',sub=2)
     stroke('Rolled tunic hem',[(.237*math.cos(a),.008+.155*math.sin(a),.516) for a in [i*math.tau/40 for i in range(40)]],.006,'Cloth hem • sage',True)
     rings('Leather waist belt',[(0,.005,.616,.24,.164),(0,.005,.622,.244,.168),(0,.005,.671,.233,.165),(0,.005,.677,.227,.161)],'Belt • cocoa leather',sub=1)
@@ -415,7 +415,9 @@ def export():
     refine_proportions()
     bpy.ops.object.select_all(action='DESELECT')
     for obj in character.objects: obj.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=str(OUT/'sunlit-adventurer.glb'),export_format='GLB',use_selection=True,export_apply=True,export_yup=True)
+    # The character has its own scene; the session's other scenes (startup
+    # cube included) must not ship as extra glTF scenes.
+    bpy.ops.export_scene.gltf(filepath=str(OUT/'sunlit-adventurer.glb'),export_format='GLB',use_selection=True,use_active_scene=True,export_apply=True,export_yup=True)
     bpy.ops.file.pack_all()
     bpy.context.preferences.filepaths.save_version=0
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT/'sunlit-adventurer.blend'))

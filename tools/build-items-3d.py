@@ -25,10 +25,25 @@ ROOT = Path(__file__).resolve().parents[1]
 # assets/items-3d, so the proposal can be inspected before any integration.
 STYLIZED = bool(os.environ.get('STYLIZED'))
 # STYLIZED_OUT lets a review build go to its own folder so the atelier can
-# show it before anything is integrated into the live base.
-OUT = ROOT / 'assets' / (os.environ.get('STYLIZED_OUT', 'character-stylized') if STYLIZED else 'items-3d')
+# show it before anything is integrated into the live base; ITEMS_OUT does the
+# same for the authoring catalogue.
+OUT = ROOT / 'assets' / (os.environ.get('STYLIZED_OUT', 'character-stylized') if STYLIZED
+                         else os.environ.get('ITEMS_OUT', 'items-3d'))
 SOURCES = ROOT / 'assets' / 'items-3d' / 'sources'
-CONTRACT = json.loads((SOURCES / 'manifest.json').read_text())
+# The welded bodies and their anchor contract are read in place from the
+# delivered base characters; sources/provenance.json pins their SHA-256.
+BODIES = ROOT / 'assets' / 'characters-base'
+BODY_PINS = json.loads((SOURCES / 'provenance.json').read_text())['sha256']
+
+
+def body_source(name):
+    path = BODIES / name
+    if hashlib.sha256(path.read_bytes()).hexdigest() != BODY_PINS[name]:
+        raise RuntimeError(f'{path} no longer matches the SHA-256 pinned in {SOURCES / "provenance.json"}')
+    return path
+
+
+CONTRACT = json.loads(body_source('manifest.json').read_text())
 OUT.mkdir(parents=True, exist_ok=True)
 C = Matrix(((1,0,0,0),(0,0,1,0),(0,-1,0,0),(0,0,0,1)))
 CHARACTERS = {'male': 'boy', 'female': 'girl'}
@@ -44,12 +59,12 @@ HEAD_FIT = {'center_y': -.012, 'hair_center_z': 1.625, 'hat_seat_z': 1.692,
 HEAD_FITS = {}
 # Eyewear accessories are fitted on the hat seat like hats; the ear
 # accessories are split from each character's own skin (split_ears).
-EYEWEAR = {'explorer-cap', 'sunglasses'}
-APPEARANCE_REVISION = 'stylized-v10' if STYLIZED else 'catalogue-v13-ear-outfits-headwear-held-items'
+EYEWEAR = {'explorer-cap', 'sunglasses', 'pirate-eyepatch'}
+APPEARANCE_REVISION = 'stylized-v19' if STYLIZED else 'catalogue-v22-outfits'
 # Haircuts are being signed off one family at a time. HAIR_ITEMS restricts the
 # build to a comma-separated subset; an empty value ships a shaved head only.
 # Unset keeps every authored cut for studio experiments.
-HAIR_ITEMS = ['short', 'long', 'medium-cut', 'curly', 'spiky', 'bun', 'braided', 'royal-hair']
+HAIR_ITEMS = ['short', 'long', 'medium-cut', 'curly', 'spiky', 'bun', 'ponytail']
 if 'HAIR_ITEMS' in os.environ:
     _wanted = {name.strip() for name in os.environ['HAIR_ITEMS'].split(',') if name.strip()}
     HAIR_ITEMS = [name for name in HAIR_ITEMS if name in _wanted]
@@ -60,7 +75,7 @@ if 'HAIR_ITEMS' in os.environ:
 # tools/blender/sculpt_straight_short.py.
 SUPPLIED_HAIR = [('girl', 'long'), ('boy', 'spiky'), ('medium-cut', 'medium-cut'),
                  ('curly', 'curly'), ('straight-short', 'short'),
-                 ('bun', 'bun')]
+                 ('bun', 'bun'), ('ponytail', 'ponytail')]
 # The sculpted short cut already stops on the measured ear contour, so the
 # generic ear clearance (which squeezes locks toward the skull and crumpled
 # the first supplied plates) is skipped; it is still conformed to the skin.
@@ -69,7 +84,7 @@ CONFORMED_HAIR = {'short'}
 # material multiplies it into the shop hair colour, and glTF exports it as
 # COLOR_0, which the viewer multiplies by the colour it sets on `Hair /`.
 SHADED_HAIR = {'short'}
-SCULPTED_HAIR = ['braided', 'royal-hair']
+SCULPTED_HAIR = []
 REFINED = ROOT / 'assets' / 'characters-refit' / 'textures'
 HAIR_REFIT = ROOT / 'assets' / 'characters-refit' / 'hair'
 # Validated face, eye and expression maps. The frozen snapshots in
@@ -83,13 +98,18 @@ WARM_EYES = STUDY / 'warm-eyes'
 sys.path.insert(0, str(ROOT / 'tools' / 'blender'))
 from refit_body_shapes import apply_body_shape
 from refit_female_base import rebuild_torso, clear_ear_space, ear_weight, swept_temple_locks, fit_posterior_hair
-from human_ears import ear_islands, skull_tree, cap_openings, human_ear_matrix, jewellery_layout, side_outline, skull_x
+from human_ears import ear_islands, skull_tree, cap_openings, human_ear_matrix, side_outline, skull_x
 from human_ear_model import ear_mesh as human_ear_mesh
 from hair_fill import hair_tree, ear_attachment, ear_zone_shell, append_geometry
 import headwear
+import footwear
 import fist_model
 import held_items
 import arm_pose
+import outfits_extra
+import hair_drape
+import triangle_budget
+import catalogue_hygiene
 
 
 def texture_node(mat, filename):
@@ -567,7 +587,7 @@ def fitted_ring(shirt, z, offset=.012):
     return points
 
 
-def fitted_skirt(shirt, hem, rx, ry, cloth, flare=0, hem_wave=None):
+def fitted_skirt(shirt, hem, rx, ry, cloth, flare=0, hem_wave=None, seamless=False, waist_src=None):
     """The upper edge follows the actual waist and sits INSIDE the belt.
 
     The previous independent ellipse projected beyond it as a second rim.
@@ -575,15 +595,22 @@ def fitted_skirt(shirt, hem, rx, ry, cloth, flare=0, hem_wave=None):
     Long robes (`flare`) open into an A-line towards the ankle; `hem_wave`
     shapes the bottom edge per angle, for dagged or pointed hems.
     """
-    waist = [Vector(p) for p in fitted_ring(shirt, 1.035, -.001)]
+    src = waist_src or shirt
+    waist = [Vector(p) for p in fitted_ring(src, 1.038 if seamless else 1.035, .0002 if seamless else -.001)]
     n = len(waist)
-    heights = [hem, .92, .96, 1.00, 1.025, 1.04]
+    heights = [hem, .92, .96, 1.00, 1.025, 1.045 if seamless else 1.04]
     if flare:
         heights = [hem + (.92-hem)*k/8 for k in range(8)] + heights[1:]
+    elif hem < .82:
+        heights = [hem, (hem + .92) * .5, .92, .96, 1.00, 1.025, 1.04]
     rows = []
     for j, z in enumerate(heights):
-        contour = [Vector(p) for p in fitted_ring(shirt,z,-.001 if z>=1.03 else .004)] if z>=.96 else waist
-        t = max(0,min(1,(1.025-z)/.105)); t = t*t*(3-2*t)
+        if seamless:
+            contour = waist
+            t = smooth01((1.035 - z) / max(.001, min(.15, 1.035 - hem)))
+        else:
+            contour = [Vector(p) for p in fitted_ring(shirt, z, -.001 if z >= 1.03 else .004)] if z >= .96 else waist
+            t = max(0,min(1,(1.025-z)/.105)); t = t*t*(3-2*t)
         lower_t = max(0,min(1,(.92-z)/max(.001,.92-hem)))
         grow = 1 + flare*lower_t**1.6
         row=[]
@@ -625,11 +652,12 @@ def contour_point(shirt,z,a,offset=.009):
 # One outfit per level, from a simple colour (Bard) to the Horse Keeper's
 # ornate plate. Scout and Bard/Ranger keep the delivered trousers.
 FULL_BODY = {'grammar-mage', 'black-mage', 'story-keeper', 'honor-knight',
-             'cartographer', 'healer', 'alchemist', 'horse-keeper'}
+             'cartographer', 'healer', 'alchemist', 'horse-keeper', 'soccer-kit'} | outfits_extra.EXTRA_OUTFIT_IDS
 MAGES = {'grammar-mage', 'black-mage'}
-ARMOURED = {'story-keeper', 'honor-knight', 'horse-keeper'}
+ARMOURED = {'story-keeper', 'honor-knight', 'horse-keeper', 'realm-sovereign'}
 # Robes and coats open into an A-line towards the hem.
-FLARE = {'grammar-mage': .20, 'black-mage': .20, 'healer': .22, 'alchemist': .17, 'cartographer': .10}
+FLARE = {'grammar-mage': .20, 'black-mage': .20, 'healer': .22, 'alchemist': .17, 'cartographer': .10,
+         **{s[0]: s[3] for s in outfits_extra.EXTRA_OUTFIT_SPECS if s[3] > 0}}
 FRONT = 1.5*math.pi
 CY = -.015
 
@@ -648,14 +676,15 @@ def surface_tree(objs, keep=None):
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     verts, polys = [], []
-    for obj in objs:
+    for entry in objs:
+        obj, pred = entry if isinstance(entry, tuple) else (entry, keep)
         evaluated = obj.evaluated_get(depsgraph)
         data = evaluated.to_mesh()
         base = len(verts)
         verts += [obj.matrix_world @ v.co for v in data.vertices]
         for polygon in data.polygons:
             indices = [base+i for i in polygon.vertices]
-            if keep is None or keep(sum((verts[i] for i in indices), Vector())/len(indices)):
+            if pred is None or pred(sum((verts[i] for i in indices), Vector())/len(indices)):
                 polys.append(indices)
         evaluated.to_mesh_clear()
     return BVHTree.FromPolygons(verts, polys)
@@ -752,7 +781,7 @@ class LegFit:
     their own legs. Above the knee the hose follow the trousers slightly
     slimmer; on the bare shin they follow the skin, down inside the boots.
     """
-    ZS = [.140, .165, .19, .22, .25, .28, .31, .34, .37, .40, .43, .46, .49, .52,
+    ZS = [.085, .112, .140, .165, .19, .22, .25, .28, .31, .34, .37, .40, .43, .46, .49, .52,
           .55, .58, .61, .64, .67, .70, .73, .76]
     N = 36
 
@@ -822,7 +851,7 @@ class LegFit:
 def fitted_hose(legs, trousers, mat):
     """Hose from inside the boots up to the waist, under every full outfit."""
     for side in (-1, 1):
-        rows = [[legs.point(side, z, i*TAU/48) for i in range(48)] for z in legs.ZS]
+        rows = [[legs.point(side, z, i*TAU/48, .0042 * (1.0 - smooth01((z - .36) / .10))) for i in range(48)] for z in legs.ZS]
         obj = loft('fitted hose leg', rows, mat, True, .002)
         cloth_uv(obj)
     seat = duplicate(trousers, 'fitted hose seat', mat)
@@ -1040,21 +1069,7 @@ def mage_gear(black, robe, torso, drape_tree, arms, hem_row, cloth, legs_hem):
     prism('arcane chest crystal', [(0, .036), (.022, 0), (0, -.036), (-.022, 0)], p, .014, RUBY if black else GEM)
     rim('chest crystal gold setting', [p + Vector((.030*math.cos(t), .004, .046*math.sin(t))) for t in [k*TAU/24 for k in range(24)]], .0022, trim, True)
     # Bell cuffs opening at the wrist, flared away from the hips.
-    cuff_mat = BLACK_CLOTH if black else cloth
-    for side in ('left', 'right'):
-        rings, axis, forward, outward = limb_rings(arms, side, [.64, .72, .80, .88, .96], .003)
-        rows = []
-        for k, (c, row) in enumerate(rings):
-            grow = [1.0, 1.07, 1.22, 1.45, 1.72][k]
-            flared = []
-            for p in row:
-                d = p - c
-                bias = .6 + .4*d.normalized().dot(outward)
-                flared.append(c + d*(1 + (grow-1)*max(.15, bias)) + axis*(.004*k*k))
-            rows.append(flared)
-        loft('flared bell cuff', rows, cuff_mat, True, .0025)
-        rim('bell cuff gold trim', rows[-1], .0026, trim, True)
-        rim('bell cuff seam', rows[0], .0016, trim, True)
+    bell_cuffs(arms, BLACK_CLOTH if black else cloth, trim)
     # Cape.
     cape = drape('draped travelling cape', drape_tree, BLACK_CLOTH if black else MAGE_CAPE,
                  (-.48, math.pi+.48), (.32, math.pi-.32), lambda a: .34 + .05*abs(math.cos(a)),
@@ -1110,13 +1125,16 @@ def body_panel(name, tree, z_top, z_bottom, centre, half, mat, offset=.003, rows
     return grid
 
 
-def bell_cuffs(arms, mat, trim, growth=(1.0, 1.07, 1.22, 1.45, 1.72), seam=True):
+def bell_cuffs(arms, mat, trim, growth=(1.0, 1.06, 1.18, 1.34, 1.52), seam=True):
+    # Flared, but within reach of the bent weapon arm (arm_pose.CUFF_FLARE):
+    # a cuff opening wider or running further over the hand would be left
+    # hanging when the forearm bends.
     for side in ('left', 'right'):
-        rings, axis, forward, outward = limb_rings(arms, side, [.64, .72, .80, .88, .96], .005)
+        rings, axis, forward, outward = limb_rings(arms, side, [.62, .70, .78, .86, .93], .005)
         rows = []
         for k, (c, row) in enumerate(rings):
             grow = growth[k]
-            rows.append([c + (p-c)*(1 + (grow-1)*max(.15, .6 + .4*(p-c).normalized().dot(outward))) + axis*(.004*k*k)
+            rows.append([c + (p-c)*(1 + (grow-1)*max(.15, .6 + .4*(p-c).normalized().dot(outward))) + axis*(.002*k*k)
                          for p in row])
         loft('flared bell cuff', rows, mat, True, .0025)
         rim('bell cuff gold trim', rows[-1], .0026, trim, True)
@@ -1181,15 +1199,98 @@ def horseshoe(name, centre, normal, radius, mat, nails=None, thickness=.0028, tr
 # Level 1 - Bard: only a colour, a sash and a pin over the base trousers.
 # ---------------------------------------------------------------------------
 def bard_gear(torso):
+    """A baldric: one silk strap from the left hip over the right shoulder
+    seam and down the back, both ends tucked under the belt.
+
+    Horizontal rays (surface_path) lay it on the chest and back; over the
+    shoulder, where they cannot reach, it follows the section of the tunic by
+    the plane through the shoulder apex. The whole width is then laid on the
+    tunic's outer surface, met by a ray from outside, so it neither floats
+    nor sinks between the two sides of the cloth.
+    """
+    width, outer, thickness = .026, .0032, .0018
+
+    def laid(p, lift=outer):
+        d = (p - Vector((0, CY, min(p.z - .06, 1.30)))).normalized()
+        hit, normal, _index, _distance = torso.ray_cast(p + d*.05, -d, .1)
+        if hit is None: raise ValueError(f'bard/{persona}: the baldric left the tunic at {tuple(p)}')
+        if normal.dot(d) < 0: normal = -normal
+        return hit + normal*lift, normal
+
     pts, nrms = surface_path(torso, 1.34, 1.05, FRONT-.60, FRONT+.66, .004)
-    ribbon('rose silk sash', pts, nrms, .026, BARD_SASH, .002)
-    back, back_n = surface_path(torso, 1.31, 1.05, math.pi/2+.60, math.pi/2-.66, .004)
-    ribbon('rose silk sash back', back, back_n, .026, BARD_SASH, .002)
-    star('small music pin', pts[8] + nrms[8]*.004, .012, GOLD, 5)
+    front = surface_path(torso, 1.34, 1.04, FRONT-.60, FRONT+.703, .004, 40)[0]
+    back = surface_path(torso, 1.31, 1.04, math.pi/2+.60, math.pi/2-.703, .004, 37)[0]
+    top_f, top_b = front[0], back[0]
+    middle = (top_f + top_b)/2
+    hit = torso.ray_cast(Vector((middle.x - .028, middle.y, 1.75)), Vector((0, 0, -1)), .6)[0]
+    if hit is None: raise ValueError(f'bard/{persona}: no shoulder under the baldric')
+    plane = (hit - top_f).cross(top_b - top_f).normalized()
+    centre = middle - Vector((0, 0, .06))
+    centre -= plane*(centre - top_f).dot(plane)
+    u = (top_f - centre).normalized()
+    w = plane.cross(u)
+    if (hit - centre).dot(w) < 0: w = -w
+    end = math.atan2((top_b - centre).dot(w), (top_b - centre).dot(u)) % TAU
+    bridge = []
+    for k in range(1, 36):
+        d = u*math.cos(end*k/36) + w*math.sin(end*k/36)
+        point = torso.ray_cast(centre + d*.4, -d, .4)[0]
+        if point is None or (bridge and (point - bridge[-1]).length > .03) or point.z < min(top_f.z, top_b.z) - .01:
+            raise ValueError(f'bard/{persona}: the baldric lost the shoulder at step {k}')
+        bridge.append(point)
+    path = list(reversed(front)) + bridge + back
+    lengths = [0.]
+    for a, b in zip(path, path[1:]): lengths.append(lengths[-1] + (b - a).length)
+    count = int(lengths[-1]/.005)
+    line_pts, j = [], 0
+    for k in range(count + 1):
+        s = lengths[-1]*k/count
+        while j < len(lengths) - 2 and lengths[j + 1] < s: j += 1
+        t = (s - lengths[j])/max(1e-9, lengths[j + 1] - lengths[j])
+        line_pts.append(laid(path[j].lerp(path[j + 1], t))[0])
+
+    def blurred(values, sigma):
+        """Gaussian along the strap; the window shrinks so both ends stay put."""
+        reach, out = int(3*sigma), []
+        for i in range(len(values)):
+            r = min(reach, i, len(values) - 1 - i)
+            weights = [math.exp(-.5*(k/sigma)**2) for k in range(-r, r + 1)]
+            out.append(sum((values[i + k]*wk for k, wk in zip(range(-r, r + 1), weights)), values[i]*0)/sum(weights))
+        return out
+    # A strap under tension: no kink where the chest and back paths meet the
+    # shoulder, still laid on the tunic.
+    for sigma in (9, 6, 4):
+        line_pts = [laid(p)[0] for p in blurred(line_pts, sigma)]
+    normals = [n.normalized() for n in blurred([laid(p)[1] for p in line_pts], 4)]
+
+    def on_cloth(p, normal, lift=outer):
+        hit = torso.ray_cast(p + normal*.03, -normal, .06)[0]
+        return hit + normal*lift if hit is not None else laid(p, lift)[0]
+    rows = []
+    for i, (p, normal) in enumerate(zip(line_pts, normals)):
+        tangent = (line_pts[min(i + 2, len(line_pts) - 1)] - line_pts[max(i - 2, 0)]).normalized()
+        side = tangent.cross(normal).normalized()
+        rows.append([on_cloth(p + side*width*.5*s, normal) for s in (-1, -.5, 0, .5, 1)])
+    # Silk spans the small folds of the tunic instead of tracing them; no point
+    # ends up closer to the cloth than its thickness allows.
+    for k in range(5):
+        column = blurred([row[k] for row in rows], 2)
+        for row, p, normal in zip(rows, column, normals):
+            hit = torso.ray_cast(p + normal*.03, -normal, .06)[0]
+            row[k] = p if hit is None or (p - hit).dot(normal) >= outer - .0004 else hit + normal*outer
+    n = len(rows[0])
+    faces = [(i*n + k, i*n + k + 1, (i + 1)*n + k + 1, (i + 1)*n + k) for i in range(len(rows) - 1) for k in range(n - 1)]
+    sash = mesh('rose silk sash', [tuple(p) for row in rows for p in row], faces, BARD_SASH)
+    facing = sum((sash.data.polygons[f].normal.dot(normals[f//(n - 1)]) for f in range(0, len(faces), 7)), 0.)
+    if facing < 0: sash.data.flip_normals()
+    sash.modifiers.new('Strap thickness', 'SOLIDIFY').thickness = thickness
+    # The music pin stays on the chest, seated on the strap.
+    near = min(range(len(line_pts)), key=lambda i: (line_pts[i] - pts[8]).length)
+    star('small music pin', line_pts[near] + normals[near]*.0024, .012, GOLD, 5)
 
 
 # ---------------------------------------------------------------------------
-# Level 7 - Cartographer: knee-length explorer coat, map case, compass,
+# Level 7 - Cartographer: knee-length explorer coat, map satchel, compass,
 # spyglass and a short capelet.
 # ---------------------------------------------------------------------------
 def cartographer_gear(coat, torso, drape_tree, arms, hem_row, legs_hem):
@@ -1216,43 +1317,50 @@ def cartographer_gear(coat, torso, drape_tree, arms, hem_row, legs_hem):
     rim('capelet gold hem', [p + flat(p-Vector((0, CY, p.z)))*.002 for p in capelet[-1]], .0024, trim)
     for column in (0, -1): rim('capelet front edge', [row[column] for row in capelet], .0024, trim)
     left, right = capelet[3][0], capelet[3][-1]
-    mid = (left+right)/2 + Vector((0, -.010, -.006))
-    rim('capelet clasp chain', [left, mid, right], .0020, brass)
-    star('compass rose clasp', mid + Vector((0, -.003, 0)), .016, brass, 4)
-    # Map-case harness across the chest, the case itself across the back.
-    pts, nrms = surface_path(torso, 1.34, 1.02, FRONT+.62, FRONT-.70, .005)
-    ribbon('map case harness', pts, nrms, .024, LEATHER_DARK, .003)
-    for k in (5, 13, 20): stud('harness rivet', pts[k] + nrms[k]*.002, nrms[k], .0035, brass)
-    back_tree = surface_tree(mine('capelet', 'tunic', 'skirt'))
-    top, top_n = on_surface(back_tree, 1.30, math.pi/2-.55, .030)
-    low, low_n = on_surface(back_tree, 1.00, math.pi/2+.60, .030)
-    rim('leather map case', [top, low], .024, LEATHER)
-    for p in (top, low, top.lerp(low, .5)):
-        axis = (low-top).normalized()
-        u = axis.cross(Vector((0, 1, 0))).normalized(); v = axis.cross(u).normalized()
-        rim('map case brass band', [p + (u*math.cos(t)+v*math.sin(t))*.0255 for t in [k*TAU/20 for k in range(20)]], .0022, brass, True)
-    axis = (top-low).normalized()
-    for k, dx in enumerate((-.008, .009)):
-        start = top + Vector((dx, 0, 0))
-        rim('rolled parchment map', [start, start + axis*.045], .008 - k*.0015, IVORY)
-    # Brass compass on the belt and a spyglass hanging at the hip.
-    p, n = on_surface(torso, .985, FRONT+.78, 0)
+    for q in (left, right): stud('capelet brass clasp', q, flat(q-Vector((0, CY, q.z))), .008, brass)
+    clasp_chain(left, right, .010, brass)
+    mid = (left+right)/2 + Vector((0, 0, -.022))
+    n = flat(mid - Vector((0, CY, mid.z)))
+    prism('compass rose clasp', star_shape(.016, 4, .36), mid + n*.009, .003, brass)
+    # Satchel strap across the chest to a flat leather map satchel on the
+    # right hip, its rolled maps peeking out under the flap.
+    pts, nrms = surface_path(torso, 1.34, 1.00, FRONT+.62, FRONT-.98, .005, 30)
+    ribbon('map satchel strap', pts, nrms, .022, LEATHER_DARK, .003)
+    for k in (6, 14): stud('strap brass rivet', pts[k] + nrms[k]*.0025, nrms[k], .0034, brass)
+    q, n = on_surface(coat, .92, FRONT-1.06, 0)
+    n = flat(n); side_t = Vector((0, 0, 1)).cross(n).normalized()
+    bag = q + n*.020
+    facing_box('leather map satchel', bag, n, (.092, .030, .086), LEATHER, .009)
+    facing_box('map satchel flap', bag + n*.016 + Vector((0, 0, .018)), n, (.096, .006, .050), LEATHER_DARK, .004)
+    stud('map satchel brass clasp', bag + n*.021 + Vector((0, 0, -.004)), n, .0055, brass)
+    for k, (dx, r) in enumerate(((-.024, .0085), (-.008, .0075), (.010, .0070))):
+        base = bag + side_t*dx - n*.002 + Vector((0, 0, .036))
+        rim('rolled parchment map', [base, base + Vector((0, 0, .030 - .006*k))], r, IVORY)
+        rim('map ribbon tie', [base + Vector((0, 0, .012)), base + Vector((0, 0, .016))], r + .0008, RED)
+    # Brass compass on the belt and a spyglass hanging at the left hip.
+    p, n = on_surface(torso, .985, FRONT+.70, 0)
     n = flat(n)
-    _c, ring_edge = dome('brass compass case', p + n*.004, n, .024, brass, .95)
+    _c, ring_edge = dome('brass compass case', p + n*.004, n, .022, brass, .95)
     rim('compass rim', ring_edge, .0022, brass, True)
-    dome('compass glass', p + n*.010, n, .020, GLASS, .55, None)
-    rim('compass needle', [p + n*.027 + Vector((0, 0, .013)), p + n*.027 + Vector((0, 0, -.013))], .0016, RUBY)
-    p, n = on_surface(coat, .96, FRONT-1.15, .018)
+    dome('compass glass', p + n*.010, n, .018, GLASS, .55, None)
+    rim('compass needle', [p + n*.025 + Vector((0, 0, .012)), p + n*.025 + Vector((0, 0, -.012))], .0016, RUBY)
+    rim('compass chain', [on_surface(torso, 1.035, FRONT+.62, .010)[0], p + n*.004 + Vector((0, 0, .022))], .0014, brass)
+    p, n = on_surface(coat, .96, FRONT+1.22, .018)
     n = flat(n)
     rim('spyglass leather body', [p, p + Vector((0, 0, -.13))], .012, LEATHER)
     rim('spyglass brass tube', [p + Vector((0, 0, -.13)), p + Vector((0, 0, -.18))], .0095, brass)
     for z in (0, -.06, -.13): rim('spyglass brass ring', [p + Vector((.013*math.cos(t), .013*math.sin(t), z)) for t in [k*TAU/16 for k in range(16)]], .0020, brass, True)
-    rim('spyglass strap', [on_surface(torso, 1.02, FRONT-1.10, .004)[0], p], .003, LEATHER_DARK)
-    # Leather bracers on the forearms, under the cuffs.
+    rim('spyglass strap', [on_surface(torso, 1.02, FRONT+1.16, .004)[0], p], .003, LEATHER_DARK)
+    # Leather bracers on the forearms, laced on their outer side.
     for side in ('left', 'right'):
-        rings, _a, _f, outward = limb_rings(arms, side, [.46, .56, .66, .76], .006)
+        rings, _a, _f, outward = limb_rings(arms, side, [.46, .54, .62, .70, .76], .006)
         loft('leather bracer', [row for _c, row in rings], LEATHER, True, .002)
         for k in (0, -1): rim('bracer rim', rings[k][1], .0020, LEATHER_DARK, True)
+        lace = []
+        for k, (c, row) in enumerate(rings):
+            for idx in ((5, 9) if k % 2 == 0 else (9, 5)):
+                lace.append(row[idx] + (row[idx]-c).normalized()*.0022)
+        rim('bracer lacing', lace, .0010, CORD)
 
 
 # ---------------------------------------------------------------------------
@@ -1269,16 +1377,20 @@ def healer_gear(robe, torso, drape_tree, arms, hem_row, legs_hem, skin):
         row = min(grid, key=lambda r: abs(r[0].z - .995))
         rim('tabard waist gold band', [p + flat(p-Vector((0, CY, p.z)))*.002 for p in row], .0040, GOLD)
         rim('tabard inner gold line', [row[1] for row in grid[1:-1]] + [row[-2] for row in reversed(grid[1:-1])], .0012, GOLD)
-    # Leaf-and-cup sigil: secular emblem of care.
-    p, n = on_surface(robe, 1.23, FRONT, .007)
-    prism('healer cup', [(-.020, .014), (.020, .014), (.013, -.006), (.004, -.012), (.004, -.022),
-                         (.012, -.027), (-.012, -.027), (-.004, -.022), (-.004, -.012), (-.013, -.006)], p, .004, GOLD)
+    # Leaf-and-cup sigil, embroidered on the tabard: a gold cup between two
+    # leaves, and a column of small stars below.
+    tabard = surface_tree(mine('teal healer tabard'))
+    cup = [(-.020, .014), (.020, .014), (.013, -.006), (.004, -.012), (.004, -.022),
+           (.012, -.027), (-.012, -.027), (-.004, -.022), (-.004, -.012), (-.013, -.006)]
+    cup = [(x*1.3, z*1.3) for x, z in cup]
+    surface_badge(tabard, 'healer cup', cup, GOLD, .0018, FRONT, 1.218, .0009)
     for s in (-1, 1):
-        prism('healer leaf', [(0, 0), (s*.010, .010), (s*.006, .026), (0, .034), (-s*.002, .016)],
-              p + Vector((s*.006, -.002, .012)), .003, GOLD)
-    for z in (.84, .66):
-        q, _n = on_surface(robe, z, FRONT, .004)
-        star('embroidered healer star', q, .012, GOLD, 4)
+        phi = -.65*s
+        leaf = [(s*.013 + x*math.cos(phi) - z*math.sin(phi), -.013 + x*math.sin(phi) + z*math.cos(phi))
+                for x, z in leaf_shape(.039, .011)]
+        surface_badge(tabard, 'healer leaf', leaf, GOLD, .0016, FRONT, 1.218, .0004)
+    for z in (.90, .78, .66):
+        surface_badge(tabard, 'embroidered healer star', star_shape(.011, 4, .38), GOLD, .0014, FRONT, z, .0004)
     hem_bands(robe, hem_row, GOLD, .05)
     bell_cuffs(arms, HEALER_TEAL, GOLD)
     # Short ivory mantle over the shoulders.
@@ -1290,10 +1402,10 @@ def healer_gear(robe, torso, drape_tree, arms, hem_row, legs_hem, skin):
     for column in (0, -1): rim('mantle front edge', [row[column] for row in mantle], .0022, GOLD)
     left, right = mantle[2][0], mantle[2][-1]
     for q in (left, right): stud('mantle pearl clasp', q, flat(q-Vector((0, CY, q.z))), .009, IVORY)
-    rim('mantle clasp chain', [left, (left+right)/2 + Vector((0, -.006, -.018)), right], .0020, GOLD)
+    clasp_chain(left, right, .018, GOLD)
     hooded(mine('tunic', 'mantle') + [skin], HEALER_TEAL, GOLD, 1.25)
     # Remedy satchel on a strap, and vials on the belt.
-    pts, nrms = surface_path(torso, 1.33, 1.00, FRONT-.62, FRONT+.92, .006)
+    pts, nrms = surface_path(torso, 1.31, .99, FRONT-.75, FRONT+.92, .006)
     ribbon('satchel strap', pts, nrms, .018, LEATHER, .0025)
     q, n = on_surface(robe, .93, FRONT+1.02, 0)
     n = flat(n)
@@ -1318,10 +1430,13 @@ def alchemist_gear(robe, torso, drape_tree, arms, hem_row, legs_hem):
         top = apron[0][s]
         neck = on_surface(torso, 1.40, FRONT+(.55 if s else -.55), .006)[0]
         rim('apron neck strap', [top, neck], .0030, LEATHER_DARK)
-    for k, (dz, a) in enumerate([(.86, FRONT-.20), (.86, FRONT+.20)]):
-        q, n = on_surface(robe, dz, a, .006)
-        facing_box('apron tool pocket', q + flat(n)*.003, n, (.060, .006, .062), LEATHER_DARK, .004)
-        stud('pocket brass rivet', q + flat(n)*.007 + Vector((0, 0, .026)), n, .0035, GOLD)
+    apron_tree = surface_tree(mine('charcoal leather apron'))
+    pocket = headwear.rrect(.058, .060, .008)
+    for a in (FRONT-.20, FRONT+.20):
+        surface_badge(apron_tree, 'apron tool pocket', pocket, LEATHER_DARK, .0030, a, .865, .0004)
+        for s in (-1, 1):
+            q, n = on_surface(apron_tree, .893, a + s*.026/.165, .0034)
+            stud('pocket brass rivet', q, n, .0030, GOLD)
     hem_bands(robe, hem_row, GOLD, .045)
     # Scorched, darker band at the hem of the robe.
     rim('scorched hem', [on_surface(robe, max(p.z for p in hem_row)+.018, i*TAU/64, .001)[0] for i in range(64)], .004, ALCH_SCORCH, True)
@@ -1360,254 +1475,485 @@ def alchemist_gear(robe, torso, drape_tree, arms, hem_row, legs_hem):
                    lambda a: 1.20 - .05*math.sin(a) + dagged(.022, 14)(a), clearance=.012, flare=.022, n=96, m=11)
     rim('mantle gold edge', mantle[-1], .0024, GOLD)
     for column in (0, -1): rim('mantle front edge', [row[column] for row in mantle], .0024, GOLD)
-    for column in (len(mantle[0])//2, len(mantle[0])//2 - 18, len(mantle[0])//2 + 18):
+    # Glowing alchemical signs embroidered on the mantle: fire, water and air.
+    mantle_surface = surface_tree(mine('alchemist mantle'))
+    up = [(0, .017), (.0150, -.0090), (-.0150, -.0090)]
+    down = [(x, -z) for x, z in reversed(up)]
+    for k, (column, shape) in enumerate(((len(mantle[0])//2, up), (len(mantle[0])//2 - 18, down), (len(mantle[0])//2 + 18, up))):
         q = mantle[6][column]
-        n = flat(q - Vector((0, CY, q.z)))
-        q = q + n*.006
-        prism('glowing alchemical sigil', [(0, .018), (.016, -.010), (-.016, -.010)], q, .002, ALCH_GREEN)
+        heading = math.atan2(q.y-CY, q.x)
+        surface_badge(mantle_surface, 'glowing alchemical sign', shape, ALCH_GREEN if k != 1 else ALCH_VIOLET, .0016, heading, q.z, .0006)
+        if k == 2:
+            surface_badge(mantle_surface, 'alchemical air bar', headwear.rrect(.026, .0034, .0012), ALCH_GREEN, .0018, heading, q.z, .0012)
     left, right = mantle[3][0], mantle[3][-1]
     for q in (left, right): stud('mantle brass clasp', q, flat(q-Vector((0, CY, q.z))), .010, GOLD)
-    mid = (left+right)/2 + Vector((0, -.012, -.010))
-    rim('mantle clasp chain', [left, mid, right], .0020, GOLD)
-    q = mid + Vector((0, -.006, -.012))
-    prism('philosopher stone', [(0, .020), (.014, 0), (0, -.020), (-.014, 0)], q, .010, ALCH_GREEN)
-    rim('stone gold setting', [q + Vector((.019*math.cos(t), .004, .026*math.sin(t))) for t in [k*TAU/20 for k in range(20)]], .0020, GOLD, True)
+    clasp_chain(left, right, .012, GOLD)
+    # The philosopher's stone hangs from the chain in a gold bezel.
+    q = (left+right)/2 + Vector((0, 0, -.034))
+    n = flat(q - Vector((0, CY, q.z)))
+    q = q + n*.010
+    tag(headwear.gem('philosopher stone', q, n, .0115, .010, 10, 1.25, hint=(1, 0, 0)), 'philosopher stone', ALCH_GREEN)
+    rim('stone gold bezel', [q - n*.002 + (Vector((0, 0, 1))*math.sin(t)*1.25 + Vector((0, 0, 1)).cross(n).normalized()*math.cos(t))*.0122
+                             for t in [k*TAU/24 for k in range(24)]], .0019, GOLD, True)
 
 
 # ---------------------------------------------------------------------------
-# Warrior and Knight: fitted plate over a full tunic, hose and leg armour.
-# The Knight shares the Warrior's construction with gilded edges, more plates
-# and heraldry.
+# Warrior, Knight, Horse Keeper and the King of Class Odyssey share one plate
+# harness in four finishes. Each plate is forged in one piece and measured on
+# the hero: a smooth swell and a medial ridge give it volume, never a ball.
+# Articulated pieces overlap like real lames: breastplate over the fauld,
+# fauld over the tassets, knee and elbow cops over their lames, with a fan on
+# the outer side of each joint.
 # ---------------------------------------------------------------------------
-def armour_panel(shirt,name,heights,start,end,mat,edge,offset=.016):
-    n=44
-    heights=[heights[0]+(heights[-1]-heights[0])*i/24 for i in range(25)]
-    rows=[[contour_point(shirt,z,start+(end-start)*i/n,offset) for i in range(n+1)] for z in heights]
-    obj=mesh(name,[tuple(p) for row in rows for p in row],
-             [(j*(n+1)+i,j*(n+1)+i+1,(j+1)*(n+1)+i+1,(j+1)*(n+1)+i) for j in range(len(rows)-1) for i in range(n)],mat)
-    obj.modifiers.new('Forged plate thickness','SOLIDIFY').thickness=.003
-    rim(name+' rolled edge',outline(rows),.0015,edge,True)
-    obj['armour_construction']='anatomical fitted plate'
-    return rows
+_FLEUR = [(0, .052), (.004, .046), (.0075, .036), (.0078, .026), (.006, .019), (.009, .022), (.014, .031),
+          (.020, .036), (.0245, .033), (.0252, .026), (.0215, .019), (.016, .0145), (.0125, .0118),
+          (.0135, .0060), (.0105, .0020), (.0105, -.002)]
+FLEUR_DE_LIS = [(x*.62, (z-.025)*.62) for x, z in _FLEUR + [(-x, z) for x, z in reversed(_FLEUR)]]
+ARMOUR_TIERS = {'story-keeper': ('#9A8A70', .30, .80), 'honor-knight': ('#8A9AA8', .30, .80),
+                'horse-keeper': ('#C2CBD1', .26, .85), 'realm-sovereign': ('#C9993A', .28, .92)}
 
 
 def plate(name, rows, mat, edge, kind, edge_radius=.0018, thickness=.003):
+    """A plate lofted through `rows`, its border rolled in `edge` (none if None)."""
     obj = loft(name, rows, mat, thickness=thickness)
     obj['armour_construction'] = kind
-    rim(name+' rolled edge', outline(rows), edge_radius, edge, True)
+    if edge is not None:
+        # The King's gilded plates are framed by bolder blued-steel rolls.
+        rim(name+' rolled edge', outline(rows), edge_radius*(1.45 if item == 'realm-sovereign' else 1), edge, True)
     return obj
 
 
+def join_parts(parts):
+    """Merge parts sharing one material and modifier stack into a single mesh,
+    so repeated details (lacing, knots) cost one draw call."""
+    parts = [p for p in parts if p is not None and p.type == 'MESH']
+    if len(parts) < 2:
+        return parts[0] if parts else None
+    keep = parts[0]
+    with bpy.context.temp_override(active_object=keep, object=keep, selected_objects=parts,
+                                   selected_editable_objects=parts):
+        bpy.ops.object.join()
+    gone = {id(p) for p in parts[1:]}
+    objects[:] = [o for o in objects if id(o) not in gone]
+    return keep
+
+
+def outwards(p):
+    return flat(p - Vector((0, CY, p.z)))
+
+
+def torso_point(shirt, z, a):
+    """The shirt surface at height z and heading a (contours cached every 2 mm)."""
+    k = math.floor(z/.002)
+    z0, z1 = round(k*.002, 6), round((k+1)*.002, 6)
+    p = contour_point(shirt, z0, a, 0).lerp(contour_point(shirt, z1, a, 0), (z-z0)/.002)
+    p.z = z
+    return p
+
+
+def heading_gap(a, centre):
+    return abs((a-centre+math.pi) % TAU - math.pi)
+
+
+def plate_offset(a, z, z_lo, z_hi, base, swell=0., ridge=0., centre=FRONT):
+    """Distance of a body plate from the shirt: `base` on its border, plus a
+    swell that lifts it off the body's small bumps and a medial ridge."""
+    lo, hi = z_lo(a), z_hi(a)
+    lift = math.sin(math.pi*min(1., max(0., (z-lo)/max(1e-6, hi-lo))))**.5
+    d = heading_gap(a, centre)
+    return base + swell*math.cos(min(1., d/1.45)*math.pi/2)**2*lift + ridge*max(0., 1-d/.07)*(.4+.6*lift)
+
+
+def body_plate(shirt, name, mat, edge, span, z_lo, z_hi, base, swell=0., ridge=0., centre=FRONT,
+               n=40, m=16, kind='anatomical fitted plate', roll=.0022):
+    """A plate forged around the torso between two headings, its medial ridge
+    down `centre` (see plate_offset)."""
+    rows = []
+    for j in range(m+1):
+        row = []
+        for i in range(n+1):
+            a = span[0]+(span[1]-span[0])*i/n
+            z = z_lo(a)+(z_hi(a)-z_lo(a))*j/m
+            row.append(torso_point(shirt, z, a) + radial(a)*plate_offset(a, z, z_lo, z_hi, base, swell, ridge, centre))
+        rows.append(row)
+    plate(name, rows, mat, edge, kind, roll)
+    return rows
+
+
+def plate_badge(shirt, name, shape, mat, thickness, centre_a, centre_z, z_lo, z_hi, base, swell=0.,
+                lift=-.0003, radius=.165):
+    """A flat 2D shape (metres) moulded onto a body plate: its back follows the
+    plate (`lift` above it), so no edge lifts off the curved surface."""
+    def place(s, t):
+        a, z = centre_a + s/radius, centre_z + t
+        p = torso_point(shirt, z, a) + radial(a)*(plate_offset(a, z, z_lo, z_hi, base, swell, 0., centre_a) + lift)
+        return p, outwards(p)
+    return tag(headwear.plate(name, shape, place, thickness), name, mat)
+
+
+def surface_badge(tree, name, shape, mat, thickness, centre_a, centre_z, offset, radius=.165):
+    """A flat 2D shape (metres) laid on any garment, measured on its surface
+    (`tree`) point by point, so it bends with the cloth instead of floating."""
+    def place(s, t):
+        p, n = on_surface(tree, centre_z + t, centre_a + s/radius, offset)
+        return p, n
+    return tag(headwear.plate(name, shape, place, thickness), name, mat)
+
+
+def clasp_chain(a, b, sag, mat, links=None):
+    """Chain of interlocking gold links hanging between two clasps."""
+    links = links or max(5, int((b-a).length/.011))
+    tangent = (b-a).normalized()
+    for k in range(links):
+        t = (k+.5)/links
+        q = a.lerp(b, t) + Vector((0, 0, -sag*math.sin(math.pi*t)))
+        out = flat(q - Vector((0, CY, q.z)))
+        torus('clasp chain link', q + out*.004, tangent*1.45, out if k % 2 == 0 else Vector((0, 0, 1)), .0048, .0012, mat, 20, 8)
+
+
+def leaf_shape(length, width, n=12):
+    """Pointed leaf outline, stem at the origin, tip at +length."""
+    side = [(width*math.sin(math.pi*k/n)**.9*(1-.15*k/n), length*k/n) for k in range(1, n)]
+    return [(0, 0)] + side + [(0, length)] + [(-x, z) for x, z in reversed(side)]
+
+
+def star_shape(radius, points, inner=.43):
+    return [(math.sin(i*math.pi/points)*radius*(1 if i % 2 == 0 else inner),
+             math.cos(i*math.pi/points)*radius*(1 if i % 2 == 0 else inner)) for i in range(points*2)]
+
+
+def leg_plate(legs, side, name, mat, edge, zs, half, base, turn, bump=None, ridge=0., n=16,
+              kind='leg plate', roll=.0018):
+    """A plate wrapped round the front of one leg, `half(z)` radians either side
+    of its front; `bump(z, u)` adds a moulded lift (u runs -1..1 across)."""
+    rows = []
+    for z in zs:
+        row = []
+        for i in range(n+1):
+            u = 2*i/n-1
+            off = base + (bump(z, u) if bump else 0.) + ridge*max(0., 1-abs(u)*n/2)
+            row.append(legs.point(side, z, FRONT+turn+half(z)*u, off))
+        rows.append(row)
+    plate(name, rows, mat, edge, kind, roll)
+    return rows
+
+
+def stretch(obj, origin, axis, factor):
+    """Lengthen a mesh along `axis` through `origin` (world-space vertices)."""
+    for v in obj.data.vertices:
+        v.co = v.co + axis*((v.co-origin).dot(axis)*(factor-1))
+    obj.data.update()
+
+
+def heart_rows(place, n=8):
+    """Grid of a pointed, heart-shaped wing: place(t, u, lift) with t from its
+    point (-1) to its broad top (+1), u across and lift for the convex face."""
+    rows = []
+    for j in range(n+1):
+        t = 2*j/n-1
+        c = math.cos(math.pi*t/2)
+        w = max(.05, c**.75*(.80+.30*t))
+        rows.append([place(t, u*w, (1-u*u)*c) for u in [2*i/n-1 for i in range(n+1)]])
+    return rows
+
+
 def articulated_armour(shirt, torso, skirt_tree, arms, legs, drape_parts):
-    """Breast and back plates, gorget, pauldrons, vambraces, tassets and legs."""
-    # Three tiers share one construction: Warrior (plain steel), Knight
-    # (gilded) and Horse Keeper (polished silver, burgundy and horseshoes).
+    """Gorget, breast and back plates, fauld, pauldrons, arm and leg harness,
+    tassets and cape."""
     royal = item == 'horse-keeper'
-    knight = item in ('honor-knight', 'horse-keeper')
-    steel = material(item+' / tempered plate', '#C2CBD1' if royal else '#8A9AA8' if knight else '#9A8A70', .26 if royal else .30, .85 if royal else .80)
-    edge = GOLD if knight else STEEL
-    rivet = GOLD if knight else STEEL
-    # Chest panels follow the existing shirt instead of enclosing it in a barrel.
-    for side,start,end in [('left',math.pi+.15,1.5*math.pi-.014),('right',1.5*math.pi+.014,TAU-.15)]:
-        armour_panel(shirt,side+' sculpted breast panel',[1.15,1.21,1.27,1.32,1.355],start,end,steel,edge)
-        for z in [1.18,1.30]:
-            p=contour_point(shirt,z,start+.08 if side=='left' else end-.08,.013)
-            ell('flush cuirass rivet',p,(.0028,.0028,.0028),rivet,12)
-        a=1.5*math.pi+(-.37 if side=='left' else .37)
-        rim('fine engraved breast flute',[contour_point(shirt,z,a,.0135) for z in [1.19,1.24,1.29,1.33]],.0009,GOLD)
-        if knight:
-            b=1.5*math.pi+(-.62 if side=='left' else .62)
-            rim('gilded breast filigree',[contour_point(shirt,z,b+(.10 if side=='left' else -.10)*math.sin((z-1.16)*18),.0135) for z in [1.17+k*.015 for k in range(12)]],.0011,GOLD)
-    armour_panel(shirt,'fitted back plate',[1.15,1.23,1.31,1.35],.20,math.pi-.20,steel,edge)
-    for i in range(3):
-        z=1.068+i*.034
-        armour_panel(shirt,f'articulated abdominal lame {i+1}',[z,z+.027,z+.044],math.pi+.20,TAU-.20,steel,edge,.009+i*.0008)
-        for s in (-1, 1):
-            ell('lame rivet', contour_point(shirt, z+.022, FRONT+s*1.05, .0125), (.0026,.0026,.0026), rivet, 10)
-    # Leather side straps and buckles joining breast and back.
+    king = item == 'realm-sovereign'
+    knight = item in ('honor-knight', 'horse-keeper', 'realm-sovereign')
+    steel = material(item+' / tempered plate', *ARMOUR_TIERS[item])
+    edge = ROYAL_STEEL if king else GOLD if knight else STEEL
+    rivet = steel if king else GOLD if knight else STEEL
+    gilt = KING_ENAMEL if king else GOLD
+    # Breastplate: one piece with a medial ridge, scooped at the armholes and
+    # dipping to a point over the fauld.
+    breast_lo = lambda a: 1.132 - .014*max(0., 1-heading_gap(a, FRONT)/.7)
+    breast_hi = lambda a: 1.382 - .092*smooth01((heading_gap(a, FRONT)-.50)/.80)
+    breast = body_plate(shirt, 'forged breastplate', steel, edge, (FRONT-1.48, FRONT+1.48), breast_lo, breast_hi,
+                        .016, swell=.009, ridge=.0045, n=44, m=18, roll=.0024)
+    mid = len(breast[0])//2
+    rim('breastplate roped neck', [p + outwards(p)*.0012 for p in breast[-1]], .0030, edge)
+    if knight:
+        rim('gilded breast ridge', [row[mid] + outwards(row[mid])*.0018 for row in breast[2:-2]], .0014, gilt)
+    for k in (-9, 9):
+        rim('engraved breast flute', [row[mid+k] + outwards(row[mid+k])*.0016 for row in breast[3:-3]],
+            .0012 if knight else .0009, gilt if knight else edge)
+    back = body_plate(shirt, 'forged back plate', steel, edge, (math.pi/2-1.48, math.pi/2+1.48),
+                      lambda a: 1.140, lambda a: 1.372 - .080*smooth01((heading_gap(a, math.pi/2)-.55)/.75),
+                      .015, swell=.005, ridge=.002, centre=math.pi/2, n=44, m=14)
+    rim('back plate roped neck', [p + outwards(p)*.0012 for p in back[-1]], .0028, edge)
+    # Fauld under the breastplate, culet under the back plate: each lower lame
+    # laps over the one above.
+    for k, (lo, hi) in enumerate([(1.112, 1.150), (1.084, 1.122), (1.056, 1.094)]):
+        rows = body_plate(shirt, f'fauld lame {k+1}', steel, edge, (FRONT-1.42, FRONT+1.42),
+                          lambda a, z=lo: z - .008*max(0., 1-heading_gap(a, FRONT)/.8),
+                          lambda a, z=hi: z - .006*max(0., 1-heading_gap(a, FRONT)/.8),
+                          .0140+.0018*k, swell=.005, n=36, m=4, kind='fauld lame', roll=.0017)
+        for p in (rows[2][2], rows[2][-3]):
+            stud('fauld rivet', p, outwards(p), .0026, rivet)
+    for k, (lo, hi) in enumerate([(1.098, 1.146), (1.062, 1.106)]):
+        body_plate(shirt, f'culet lame {k+1}', steel, edge, (math.pi/2-1.40, math.pi/2+1.40),
+                   lambda a, z=lo: z, lambda a, z=hi: z, .0135+.0018*k, swell=.004, centre=math.pi/2,
+                   n=36, m=4, kind='culet lame', roll=.0017)
+    # Buckled leather straps close the breast and back plates under each arm.
     for s in (-1, 1):
-        a = FRONT + s*1.62
         for z in (1.19, 1.29):
-            pts = [contour_point(shirt, z+dz, a, .019) for dz in (-.008, .008)]
-            rim('side armour strap', pts, .0045, LEATHER_DARK)
-            ell('strap buckle', contour_point(shirt, z, a, .023), (.006, .006, .008), rivet, 10)
-    # Heraldic escutcheon, seated on the breast.
-    front=contour_point(shirt,1.27,1.5*math.pi,.017)
-    shield_outline=[(-.026,.034),(.026,.034),(.024,-.011),(0,-.037),(-.024,-.011)]
-    if knight: shield_outline=[(x*1.25,z*1.25) for x,z in shield_outline]
-    prism('heraldic shield surround',shield_outline,front,.004,GOLD)
-    prism('inlaid heraldic enamel',[(x*.76,z*.76) for x,z in shield_outline],front+Vector((0,-.003,0)),.002,HK_ENAMEL if royal else ENAMEL if knight else RED)
-    if royal:
-        horseshoe('heraldic gold horseshoe',front+Vector((0,-.0045,.003)),Vector((0,-1,0)),.014,GOLD,GOLD,.0024)
-        for side in (-1, 1):
-            b=FRONT+side*.60
-            horseshoe('breast gold horseshoe',contour_point(shirt,1.21,b,.0135),radial(b),.011,GOLD,GOLD,.0018)
-    elif knight:
-        star('heraldic gold star',front+Vector((0,-.0045,.002)),.022,GOLD)
+            heads = [FRONT + s*(1.40 + .36*i/6) for i in range(7)]
+            pts = [torso_point(shirt, z, a) + radial(a)*.0195 for a in heads]
+            ribbon('side armour strap', pts, [outwards(p) for p in pts], .011, LEATHER_DARK, .002)
+            box_centre = pts[3] + outwards(pts[3])*.002
+            facing_box('strap buckle', box_centre, outwards(pts[3]), (.006, .004, .013), rivet, .0012)
+    # Heraldry moulded onto the breastplate's swell, thick enough to cover the
+    # ridge.
+    def badge(name, shape, lift, thickness, mat):
+        return plate_badge(shirt, name, shape, mat, thickness, FRONT, 1.272, breast_lo, breast_hi, .016, .009, lift)
+
+    def on_breast(s, t, lift):
+        a, z = FRONT + s/.165, 1.272 + t
+        p = torso_point(shirt, z, a) + radial(a)*(plate_offset(a, z, breast_lo, breast_hi, .016, .009) + lift)
+        return p, outwards(p)
+    if king:
+        badge('royal enamel roundel', [(.031*math.cos(k*TAU/40), .031*math.sin(k*TAU/40)) for k in range(40)],
+              -.0004, .0062, KING_ENAMEL)
+        badge('royal gold sunburst', star_shape(.026, 8), .0056, .0022, steel)
+        p, n = on_breast(0, 0, .0078)
+        dome('royal sunburst ruby', p - n*.003, n, .0078, RUBY, .95)
     else:
-        rim('engraved heraldic chevron',[(front.x-.013,front.y-.005,front.z+.008),(front.x,front.y-.005,front.z-.009),(front.x+.013,front.y-.005,front.z+.008)],.0012,IVORY)
-    # Gorget: a collar of two plates over the cape's neckline.
-    gorget = [[contour_point(shirt, z, i*TAU/48, off) for i in range(48)] for z, off in [(1.392, .020), (1.405, .017), (1.418, .014), (1.432, .012)]]
-    loft('articulated gorget', gorget, steel, True, .003)['armour_construction'] = 'gorget'
-    rim('gorget top roll', gorget[-1], .0024, edge, True)
-    rim('gorget lower rim', gorget[0], .002, edge, True)
-    rim('gorget lame line', [contour_point(shirt, 1.411, i*TAU/48, .0165) for i in range(48)], .0012, edge, True)
-    for s in (-1, 1):
-        p = contour_point(shirt, 1.392, FRONT+s*.62, .024)
-        n = flat(p - Vector((0, CY, p.z)))
-        dome('cape clasp', p - n*.009, n, .017, GOLD, 1.2)
-        if knight: stud('clasp jewel', p + n*.007, n, .007, RUBY if royal else ENAMEL)
-    if knight:
-        chain = []
-        for k in range(11):
-            t = k/10
-            chain.append(contour_point(shirt, 1.392 - .045*math.sin(math.pi*t), FRONT-.62+1.24*t, .027))
-        rim('clasp chain', chain, .0024, GOLD)
-    # The cape drapes over the back plate and gorget, under the pauldrons.
-    drape_tree = surface_tree(drape_parts + [o for o in objects if o.get('fit_persona') == persona and o.get('shop_id') == item
-                              and o.type == 'MESH' and ('back plate' in o.name or 'gorget' in o.name)], lambda c: c.z > .25 and (c.z > 1.33 or abs(c.x) < .30))
-    cape = drape('draped travelling cape', drape_tree, HK_CAPE if royal else KNIGHT_CAPE if knight else WARRIOR_CAPE,
-                 (-.50, math.pi+.50), (.34, math.pi-.34), lambda a: .36 + .04*abs(math.cos(a)),
-                 clearance=.007, flare=.05, n=44, m=28)
-    rim('cape edge', [row[0] for row in cape] + cape[-1] + [row[-1] for row in reversed(cape)],
-        .0035 if knight else .003, GOLD if knight else LEATHER)
-    if knight:
-        rim('cape inner gold trim', [p + Vector((0, 0, .03)) for p in cape[-1]], .0018, GOLD)
-    if royal:
-        rim('cape second gold trim', [p + Vector((0, 0, .05)) for p in cape[-1]], .0014, GOLD)
-        for column in (2, -3):
-            rim('cape side gold trim', [row[column] for row in cape[3:]], .0014, GOLD)
-        cape_tree = surface_tree(mine('draped travelling cape'))
-        mid = cape[len(cape)*2//5][len(cape[0])//2]
-        horseshoe('cape embroidered horseshoe', mid, flat(mid - Vector((0, CY, mid.z))), .060, GOLD, GOLD, .0048, cape_tree)
-        for k in (-9, 9):
-            q = cape[len(cape)*7//10][len(cape[0])//2 + k]
-            hit, hn, _i, _d = cape_tree.ray_cast(q + flat(q - Vector((0, CY, q.z)))*.08, -flat(q - Vector((0, CY, q.z))), .2)
-            if hit is not None:
-                star('cape embroidered star', hit + flat(q - Vector((0, CY, q.z)))*.004, .018, GOLD, 4)
-    # Pauldrons: a dome fitted over the shoulder and two lames below.
-    for side in ['left','right']:
-        shoulder=anchor_position('shoulder_'+side); elbow=anchor_position('elbow_'+side)
-        axis=(elbow-shoulder).normalized()
-        forward=Vector((0,-1,0));forward=(forward-axis*forward.dot(axis)).normalized()
-        outward=axis.cross(forward).normalized()
-        if outward.x*(1 if side=='left' else -1)<0: outward=-outward
-        centre=shoulder+axis*.012
-        up=-axis
-        lams=[-.55+(2.05+.55)*j/9 for j in range(10)]
-        psis=[-1.15+2.30*i/20 for i in range(21)]
-        grid=[]
+        shield_outline = [(-.026, .034), (.026, .034), (.024, -.011), (0, -.037), (-.024, -.011)]
+        if knight: shield_outline = [(x*1.25, z*1.25) for x, z in shield_outline]
+        badge('heraldic shield surround', shield_outline, -.0004, .0062, GOLD)
+        badge('inlaid heraldic enamel', [(x*.78, z*.78) for x, z in shield_outline], .0056, .0012,
+              HK_ENAMEL if royal else ENAMEL if knight else RED)
+        if royal:
+            p, n = on_breast(0, .002, .0070)
+            horseshoe('heraldic gold horseshoe', p, n, .014, GOLD, GOLD, .0024)
+            for k in (-15, 15):
+                q = breast[len(breast)//3][mid+k]
+                horseshoe('breast gold horseshoe', q + outwards(q)*.0015, outwards(q), .010, GOLD, GOLD, .0018)
+        elif knight:
+            badge('heraldic gold star', star_shape(.022, 5), .0066, .0016, GOLD)
+        else:
+            rim('engraved heraldic chevron', [on_breast(s, t, .0072)[0] for s, t in ((-.013, .008), (0, -.009), (.013, .008))],
+                .0013, IVORY)
+    # Gorget: two lames rolled at the throat, over the breastplate.
+    gorget = {}
+    for name, levels in (('gorget lower lame', [(1.386, .0222), (1.399, .0200), (1.413, .0182)]),
+                         ('gorget upper lame', [(1.408, .0178), (1.420, .0152), (1.433, .0124)])):
+        rows = [[contour_point(shirt, z, i*TAU/48, off) for i in range(48)] for z, off in levels]
+        loft(name, rows, steel, True, .003)['armour_construction'] = 'gorget'
+        rim(name+' rim', rows[0], .0019, edge, True)
+        gorget[name] = rows
+    rim('gorget top roll', gorget['gorget upper lame'][-1], .0026, edge, True)
+    if not king:
+        for s in (-1, 1):
+            p = contour_point(shirt, 1.392, FRONT+s*.62, .026)
+            n = flat(p - Vector((0, CY, p.z)))
+            dome('cape clasp', p - n*.009, n, .017, GOLD, 1.2)
+            if knight: stud('clasp jewel', p + n*.007, n, .007, RUBY if royal else ENAMEL)
+        if knight:
+            chain = [contour_point(shirt, 1.392 - .045*math.sin(math.pi*k/10), FRONT-.62+1.24*k/10, .029) for k in range(11)]
+            rim('clasp chain', chain, .0024, GOLD)
+        # The cape drapes over the back plate and gorget, under the pauldrons.
+        drape_tree = surface_tree(drape_parts + mine('back plate', 'gorget'),
+                                  lambda c: c.z > .25 and (c.z > 1.33 or abs(c.x) < .30))
+        cape = drape('draped travelling cape', drape_tree, HK_CAPE if royal else KNIGHT_CAPE if knight else WARRIOR_CAPE,
+                     (-.50, math.pi+.50), (.34, math.pi-.34), lambda a: .36 + .04*abs(math.cos(a)),
+                     clearance=.007, flare=.05, n=44, m=28)
+        rim('cape edge', [row[0] for row in cape] + cape[-1] + [row[-1] for row in reversed(cape)],
+            .0035 if knight else .003, GOLD if knight else LEATHER)
+        if knight:
+            rim('cape inner gold trim', [p + Vector((0, 0, .03)) for p in cape[-1]], .0018, GOLD)
+        if royal:
+            rim('cape second gold trim', [p + Vector((0, 0, .05)) for p in cape[-1]], .0014, GOLD)
+            for column in (2, -3):
+                rim('cape side gold trim', [row[column] for row in cape[3:]], .0014, GOLD)
+            cape_tree = surface_tree(mine('draped travelling cape'))
+            centre_column = cape[len(cape)*2//5][len(cape[0])//2]
+            horseshoe('cape embroidered horseshoe', centre_column, outwards(centre_column), .060, GOLD, GOLD, .0048, cape_tree)
+            for k in (-9, 9):
+                q = cape[len(cape)*7//10][len(cape[0])//2 + k]
+                hit, _hn, _i, _d = cape_tree.ray_cast(q + outwards(q)*.08, -outwards(q), .2)
+                if hit is not None:
+                    star('cape embroidered star', hit + outwards(q)*.004, .018, GOLD, 4)
+    cape_fit = None if king else surface_tree(mine('draped travelling cape'))
+
+    def plate_reach(origin, d, limit, fallback, lift, over=.011):
+        """(distance, floor) of a shoulder plate along `d`: off the arm and,
+        where the cape rides the shoulder, `over` past the cape's inner face
+        (the cape goes under the pauldrons). A cape hanging free behind the
+        arm does not push it out."""
+        hit, _n, _i, distance = arms.ray_cast(origin, d, limit)
+        r = (distance if hit is not None else fallback) + lift
+        if cape_fit is not None:
+            hit, _n, _i, cloth = cape_fit.ray_cast(origin, d, limit)
+            if hit is not None and cloth < r + .025:
+                return max(r, cloth + over), cloth + over
+        return r, 0.
+    for side in ['left', 'right']:
+        # Pauldron: a cap fitted over the shoulder and three lames below it.
+        shoulder = anchor_position('shoulder_'+side); elbow = anchor_position('elbow_'+side)
+        wrist = anchor_position('wrist_'+side)
+        axis = (elbow-shoulder).normalized()
+        forward = Vector((0, -1, 0)); forward = (forward-axis*forward.dot(axis)).normalized()
+        outward = axis.cross(forward).normalized()
+        if outward.x*(1 if side == 'left' else -1) < 0: outward = -outward
+        centre = shoulder+axis*.012
+        up = -axis
+        lams = [-.55+(2.05+.55)*j/9 for j in range(10)]
+        psis = [-1.15+2.30*i/20 for i in range(21)]
+        grid = []
         for lam in lams:
-            row=[]
+            row = []
             for psi in psis:
-                d=(forward*math.sin(psi)+math.cos(psi)*(up*math.cos(lam)+outward*math.sin(lam))).normalized()
-                hit,_n,_i,distance=arms.ray_cast(centre,d,.16)
-                row.append([d,(distance if hit is not None else .075)+.013])
+                d = (forward*math.sin(psi)+math.cos(psi)*(up*math.cos(lam)+outward*math.sin(lam))).normalized()
+                row.append([d, *plate_reach(centre, d, .16, .075, .013)])
             grid.append(row)
         for _ in range(3):
             for j in range(len(lams)):
-                radii=smooth_ring([r for _d,r in grid[j]],1,False)
-                for i in range(len(psis)): grid[j][i][1]=radii[i]
+                radii = smooth_ring([r for _d, r, _f in grid[j]], 1, False)
+                for i in range(len(psis)): grid[j][i][1] = max(radii[i], grid[j][i][2])
             for i in range(len(psis)):
-                radii=smooth_ring([grid[j][i][1] for j in range(len(lams))],1,False)
-                for j in range(len(lams)): grid[j][i][1]=radii[j]
-        rows=[[centre+d*r for d,r in row] for row in grid]
-        cap=loft(f'{side} articulated shoulder lame 1',rows,steel,thickness=.003)
-        cap['armour_construction']='articulated shoulder'
-        rim(side+' shoulder rolled rim',rows[-1],.0022,edge)
-        rim(side+' pauldron neck ridge',rows[0],.0034 if knight else .0026,edge)
-        rim(side+' pauldron front edge',[row[0] for row in rows],.0016,edge)
-        rim(side+' pauldron back edge',[row[-1] for row in rows],.0016,edge)
-        if royal:
-            top_row=rows[len(rows)//2]
-            q=top_row[len(top_row)//2]
-            horseshoe(side+' pauldron gold horseshoe',q+(q-centre).normalized()*.001,(q-centre).normalized(),.014,GOLD,GOLD,.0020)
-            for column in (4, -5):
-                rim(side+' gilded pauldron side flute',[row[column]+(row[column]-centre).normalized()*.002 for row in rows[1:-1]],.0011,GOLD)
+                radii = smooth_ring([grid[j][i][1] for j in range(len(lams))], 1, False)
+                for j in range(len(lams)): grid[j][i][1] = max(radii[j], grid[j][i][2])
+        # A raised ridge runs over the cap from the neck to its lower rim.
+        rows = [[centre+d*(r+.0035*max(0., 1-abs(i-10)/1.5)*math.sin(math.pi*j/(len(lams)-1)))
+                 for i, (d, r, _f) in enumerate(row)] for j, row in enumerate(grid)]
+        cap = loft(f'{side} articulated shoulder lame 1', rows, steel, thickness=.003)
+        cap['armour_construction'] = 'articulated shoulder'
+        rim(side+' shoulder rolled rim', rows[-1], .0024, edge)
+        rim(side+' pauldron neck ridge', rows[0], .0034 if knight else .0028, edge)
+        rim(side+' pauldron front edge', [row[0] for row in rows], .0017, edge)
+        rim(side+' pauldron back edge', [row[-1] for row in rows], .0017, edge)
         if knight:
-            rim(side+' gilded pauldron flute',[row[len(row)//2]+(row[len(row)//2]-centre).normalized()*.002 for row in rows[1:-1]],.0014,GOLD)
-        bottom=max(-(p-shoulder).dot(-axis) for p in rows[-1])
-        for layer in range(2):
-            along=bottom-.018+layer*.028
-            lame=[]
-            for k,extra in enumerate([0,.003,.006]):
-                c=shoulder+axis*(along+.015*k)
-                ring_row=[]
+            rim(side+' gilded pauldron flute', [row[10]+(row[10]-centre).normalized()*.0022 for row in rows[1:-1]], .0014, gilt)
+        if royal:
+            q = rows[len(rows)//2][6]
+            horseshoe(side+' pauldron gold horseshoe', q+(q-centre).normalized()*.001, (q-centre).normalized(), .012, GOLD, GOLD, .0019)
+        if king:
+            q = rows[len(rows)//2][10]
+            stud(side+' pauldron ruby', q+(q-centre).normalized()*.004, (q-centre).normalized(), .0075, RUBY)
+        bottom = max((p-shoulder).dot(axis) for p in rows[-1])
+        for layer in range(3):
+            along = bottom-.020+layer*.024
+            lame = []
+            for k, extra in enumerate([0, .002, .004]):
+                c = shoulder+axis*(along+.014*k)
+                ring_row = []
                 for i in range(21):
-                    phi=-.25+(math.pi+.5)*i/20
-                    d=forward*math.cos(phi)+outward*math.sin(phi)
-                    hit,_n,_i,distance=arms.ray_cast(c,d,.14)
-                    ring_row.append(c+d*((distance if hit is not None else .06)+.011+layer*.004+extra))
+                    phi = -.25+(math.pi+.5)*i/20
+                    d = forward*math.cos(phi)+outward*math.sin(phi)
+                    ring_row.append(c+d*plate_reach(c, d, .14, .06, .0105+layer*.0035+extra, .011+layer*.0035+extra)[0])
                 lame.append(ring_row)
-            obj=loft(f'{side} articulated shoulder lame {layer+2}',lame,steel,thickness=.0025)
-            obj['armour_construction']='articulated shoulder'
-            rim(side+' shoulder lame rim',lame[-1],.0017,edge)
-            for p in [lame[1][1],lame[1][-2]]: ell('shoulder hinge rivet',p,(.003,.003,.003),rivet,12)
+            obj = loft(f'{side} articulated shoulder lame {layer+2}', lame, steel, thickness=.0025)
+            obj['armour_construction'] = 'articulated shoulder'
+            rim(side+' shoulder lame rim', outline(lame), .0016, edge, True)
+            for p in [lame[1][1], lame[1][-2]]: stud('shoulder hinge rivet', p, (p-c).normalized(), .0026, rivet)
+        # Rerebrace on the upper arm, open on the side that rests on the body.
+        upper, _axis_u, _fwd_u, _out_u = limb_rings(arms, side, [.52, .61, .70, .79, .87], .0064, start='shoulder', end='elbow')
+        keep = [k % 28 for k in range(-4, 19)]
+        plate('upper arm rerebrace', [[row[k] for k in keep] for _c, row in upper], steel, edge, 'rerebrace', .0016, .0025)
+        # Couter: a cup drawn over the elbow point, longer than wide, with a
+        # fan on its outer side.
+        along = (wrist-shoulder).normalized()
+        side_out = (outward - along*outward.dot(along)).normalized()
+        back_dir = along.cross(side_out).normalized()
+        if back_dir.y < 0: back_dir = -back_dir
+        tip = (back_dir*.62+side_out*.78).normalized()
+        hit, _n, _i, distance = arms.ray_cast(elbow, tip, .12)
+        r = (distance if hit is not None else .045)+.009
+        cup, cup_ring = dome('elbow couter', elbow, tip, r, steel, 1.10)
+        cup['armour_construction'] = 'couter'
+        stretch(cup, elbow, along, 1.25)
+        rim('couter rim', [p + along*((p-elbow).dot(along)*.25) for p in cup_ring], .0017, edge, True)
+        hit, _n, _i, arm_r = arms.ray_cast(elbow, side_out, .12)
+        arm_r = arm_r if hit is not None else .04
+        fan = heart_rows(lambda t, u, cup_lift: elbow + along*(-t*.031)
+                         + (side_out*math.cos(.50*u)-back_dir*math.sin(.50*u))*(arm_r+.0140+.0035*cup_lift))
+        plate('elbow couter fan', fan, steel, edge, 'couter fan', .0015, .0022)
+        stud('couter rivet', elbow+tip*(r+.002), tip, .0036, RUBY if king else rivet)
+        # Vambrace: tapered, with a ridge on its outer face and a flared cuff.
+        rings, axis_f, fwd_f, out_f = limb_rings(arms, side, [.13, .25, .38, .50, .62, .74, .84, .93], .0068)
+        rows = []
+        for k, (c, row) in enumerate(rings):
+            flare = .0042*smooth01((k-5.5)/1.5)
+            rows.append([p + (p-c).normalized()*(flare + .0028*max(0., 1-abs((i-7+14) % 28-14)/1.2))
+                         for i, p in enumerate(row)])
+        vam = loft('fitted vambrace', rows, steel, True, .0025)
+        vam['armour_construction'] = 'vambrace'
+        for k in (0, -1): rim('vambrace rolled rim', rows[k], .0019, edge, True)
         if knight:
-            # Round besagew guarding the front of the armpit.
-            p=contour_point(shirt,1.285,FRONT+(1.02 if side=='left' else -1.02),.020)
-            n=flat(p-Vector((0,CY,p.z)))
-            _d,edge_ring=dome('besagew disc',p-n*.03,n,.034,steel,.62)
-            rim('besagew gold rim',edge_ring,.0018,GOLD,True)
-            stud('besagew boss',p+n*.004,n,.008,GOLD)
-        # Vambrace and elbow couter.
-        rings,axis_f,fwd_f,out_f=limb_rings(arms,side,[.28,.40,.52,.64,.76,.86,.93],.007)
-        vam=loft('fitted vambrace',[row for _c,row in rings],steel,True,.0025)
-        vam['armour_construction']='vambrace'
-        for k in (0,-1): rim('vambrace rolled rim',rings[k][1],.0019,edge,True)
-        if knight:
-            rim('gilded vambrace filigree',[row[7]+out_f*.002 for _c,row in rings[1:-1]],.0012,GOLD)
+            rim('gilded vambrace filigree', [row[7]+out_f*.002 for row in rows[1:-1]], .0012, gilt)
         else:
-            for k in (2,4): rim('vambrace leather strap',[p+(p-c).normalized()*.003 for p in rings[k][1] for c in [rings[k][0]]],.0024,LEATHER_DARK,True)
-        elbow_dir=(Vector((0,1,0))*.75+out_f*.65).normalized()
-        hit,_n,_i,distance=arms.ray_cast(elbow,elbow_dir,.12)
-        r=(distance if hit is not None else .045)+.012
-        _o,edge_ring=dome('elbow couter',elbow,elbow_dir,r,steel,.78)
-        rim('couter rim',edge_ring,.0017,edge,True)
-        stud('couter rivet',elbow+elbow_dir*(r+.002),elbow_dir,.004,rivet)
-    # Tassets hanging from the belt over the skirt.
-    specs=[(FRONT-.40,.42),(FRONT+.40,.42),(FRONT-.98,.40),(FRONT+.98,.40)] if knight else [(FRONT-.44,.50),(FRONT+.44,.50)]
-    if royal: specs+=[(FRONT-1.52,.36),(FRONT+1.52,.36)]
-    for ac,w in specs:
-        for k,(z0,z1) in enumerate([(1.014,.925),(.94,.848)]):
-            rows=[[on_surface(skirt_tree,z0+(z1-z0)*j/5,ac-w/2+w*i/10,.007+.004*k)[0] for i in range(11)] for j in range(6)]
-            plate('articulated tasset lame',rows,steel,edge,'tasset')
-            if royal and k==0:
-                mid_row=rows[3]
-                rim('gilded tasset filigree',[p+flat(p-Vector((0,CY,p.z)))*.0035 for p in mid_row[1:-1]],.0011,GOLD)
-            for p in (rows[1][1],rows[1][-2]): stud('tasset rivet',p,flat(p-Vector((0,CY,p.z))),.0032,rivet)
-    # Legs: thigh cuisses, knee poleyns and greaves over fitted hose.
-    for s in (-1,1):
-        turn=s*.12
-        rows=[[legs.point(s,z,FRONT+turn+1.20*(2*i/12-1),.009) for i in range(13)] for z in [.525+(.705-.525)*j/7 for j in range(8)]]
-        plate('thigh cuisse',rows,steel,edge,'cuisse')
-        knee=legs.centre(s,.475)
-        front=legs.point(s,.475,FRONT+turn)
-        n=(front-knee).normalized()
-        r=(front-knee).length+.012
-        _o,edge_ring=dome('knee poleyn',knee,n,r,steel,1.0)
-        rim('poleyn rim',edge_ring,.0018,edge,True)
-        wing_axis=(n+radial(0 if s>0 else math.pi)*1.1).normalized()
-        _o,wing=dome('poleyn side wing',knee,wing_axis,r+.006,steel,.55)
-        rim('poleyn wing rim',wing,.0017,edge,True)
-        stud('poleyn rivet',front+n*.013,n,.0045,rivet)
+            for k in (3, 5): rim('vambrace leather strap', [p+(p-c).normalized()*.003 for p in rings[k][1] for c in [rings[k][0]]], .0024, LEATHER_DARK, True)
+    # Tassets: four lames each, hanging from the belt over the skirt, every
+    # lame a little wider and lapping over the one above.
+    specs = [(FRONT-.40, .42), (FRONT+.40, .42), (FRONT-.98, .40), (FRONT+.98, .40)] if knight else [(FRONT-.44, .50), (FRONT+.44, .50)]
+    if royal or king: specs += [(FRONT-1.52, .36), (FRONT+1.52, .36)]
+    bands = [(1.014, .962), (.970, .918), (.926, .874), (.882, .826)]
+    for ac, w in specs:
+        for k, (z0, z1) in enumerate(bands):
+            rows = []
+            for j in range(6):
+                row = []
+                for i in range(11):
+                    u = 2*i/10-1
+                    z = z0+(z1-z0)*j/5 + (((.010 if k == len(bands)-1 else .004)*u**4) if j == 5 else 0)
+                    row.append(on_surface(skirt_tree, z, ac+u*w*(1+.05*k)/2, .007+.0034*k)[0])
+                rows.append(row)
+            plate('articulated tasset lame', rows, steel, edge, 'tasset', .0016)
+            if k == 0:
+                for p in (rows[1][2], rows[1][-3]):
+                    stud('tasset rivet', p, outwards(p), .0028, rivet)
+                    rim('tasset hanging strap', [p + Vector((0, 0, .030)) + outwards(p)*.0005, p + outwards(p)*.002], .0026, LEATHER_DARK)
+            if royal and k == 1:
+                rim('gilded tasset filigree', [p+outwards(p)*.0035 for p in rows[3][1:-1]], .0011, GOLD)
+            if king and k == 1 and abs(heading_gap(ac, FRONT)) < .6:
+                def on_lame(s_, t_, ac=ac, z=(z0+z1)/2, off=.007+.0034*k):
+                    p = on_surface(skirt_tree, z+t_, ac+s_/.205, off+.0030)[0]
+                    return p, outwards(p)
+                tag(headwear.plate('tasset fleur-de-lis', FLEUR_DE_LIS, on_lame, .0016), 'tasset fleur-de-lis', KING_ENAMEL)
+    # Legs: cuisse, knee cop between two lames with a side fan, and greave.
+    for s in (-1, 1):
+        turn = s*.12
+        cuisse = leg_plate(legs, s, 'thigh cuisse', steel, edge, [.535+(.705-.535)*j/9 for j in range(10)],
+                           lambda z: 1.25, .0094, turn, bump=lambda z, u: .0035*(1-u*u), kind='cuisse')
+        rim('cuisse top flange', [p+(p-legs.centre(s, p.z)).normalized()*.0016 for p in cuisse[-1]], .0026, edge)
+        leg_plate(legs, s, 'poleyn upper lame', steel, edge, [.502, .516, .530, .544], lambda z: 1.16, .0114, turn,
+                  kind='poleyn lame')
+        knee = lambda z, u: .0115*math.cos(min(1., abs(z-.474)/.046)*math.pi/2)**2*max(0., 1-u*u)**1.4
+        cop = leg_plate(legs, s, 'knee cop', steel, edge, [.430+(.520-.430)*j/10 for j in range(11)],
+                        lambda z: 1.02, .0126, turn, bump=knee, ridge=.0024, kind='poleyn', roll=.0019)
+        leg_plate(legs, s, 'poleyn lower lame', steel, edge, [.396, .410, .424, .438], lambda z: 1.10, .0112, turn,
+                  kind='poleyn lame')
+        out_a = 0. if s > 0 else math.pi
+        fan = heart_rows(lambda t, u, cup_lift: legs.point(s, .470+t*.040, out_a+.40*u, .0150+.0035*cup_lift))
+        plate('knee side fan', fan, steel, edge, 'poleyn wing', .0015, .0022)
+        peak = cop[5][8]
+        knob = (peak-legs.centre(s, peak.z)).normalized()
         if royal:
-            star('poleyn gold rosette',front+n*.014,.012,GOLD,6)
+            star('poleyn gold rosette', peak+knob*.003, .011, GOLD, 6)
             for da in (-.35, .35):
-                rim('gilded cuisse filigree',[legs.point(s,z,FRONT+turn+da,.0125) for z in [.54+(.69-.54)*j/6 for j in range(7)]],.0012,GOLD)
-        rows=[[legs.point(s,z,FRONT+turn+1.40*(2*i/14-1),.0075) for i in range(15)] for z in [.188+(.425-.188)*j/10 for j in range(11)]]
-        plate('contoured greave',rows,steel,edge,'contoured greave')
-        rim('greave shin ridge',[row[7]+(row[7]-legs.centre(s,row[7].z)).normalized()*.002 for row in rows],.0018,edge)
+                rim('gilded cuisse filigree', [legs.point(s, z, FRONT+turn+da, .0128) for z in [.55+(.70-.55)*j/6 for j in range(7)]], .0012, GOLD)
+        elif king:
+            stud('knee cop ruby', peak+knob*.002, knob, .0052, RUBY)
+        else:
+            stud('poleyn rivet', peak+knob*.001, knob, .0036, rivet)
+        greave = leg_plate(legs, s, 'contoured greave', steel, edge, [.188+(.402-.188)*j/12 for j in range(13)],
+                           lambda z: 1.50+.10*smooth01((.30-z)/.10), .0078, turn, ridge=.0026,
+                           bump=lambda z, u: .0045*smooth01((.232-z)/.044), kind='contoured greave')
         if knight:
-            for off in (-3,3):
-                rim('gilded greave filigree',[row[7+off]+(row[7+off]-legs.centre(s,row[7+off].z)).normalized()*.002 for row in rows[2:-2]],.001,GOLD)
-        for z in (.245,.365):
-            rim('greave calf strap',[legs.point(s,z,FRONT+turn+1.35+(TAU-2.70)*i/16,.0085) for i in range(17)],.0028,LEATHER_DARK)
-    if knight:
+            for off in (-4, 4):
+                rim('gilded greave filigree', [row[8+off]+(row[8+off]-legs.centre(s, row[8+off].z)).normalized()*.0018
+                                               for row in greave[2:-2]], .001, gilt)
+        for z in (.252, .362):
+            rim('greave calf strap', [legs.point(s, z, FRONT+turn+1.50+(TAU-3.0)*i/16, .0086) for i in range(17)], .0026, LEATHER_DARK)
+    if knight and not king:
         # Gold plaques on the belt.
-        for a in [FRONT+k*.33 for k in (-3,-2,-1,1,2,3)]:
-            p=contour_point(shirt,1.035,a,.010)
-            stud('gold belt plaque',p,flat(p-Vector((0,CY,p.z))),.0075,GOLD)
+        for a in [FRONT+k*.33 for k in (-3, -2, -1, 1, 2, 3)]:
+            p = contour_point(shirt, 1.035, a, .010)
+            stud('gold belt plaque', p, flat(p-Vector((0, CY, p.z))), .0075, GOLD)
 
 
 def split_footwear(trousers, name):
@@ -1636,7 +1982,11 @@ def split_footwear(trousers, name):
         bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.index in boots) != keep_boots], context='FACES')
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
         bm.to_mesh(obj.data); bm.free(); obj.data.update()
-    shoes['core_part'] = 'boots'
+    shoes['shop_slot'] = 'shoes'
+    shoes['shop_id'] = 'classic-shoes'
+    for key in ('core_part', 'part'):
+        if key in shoes:
+            del shoes[key]
     trousers['core_part'] = 'trousers'
     return shoes
 
@@ -1647,7 +1997,7 @@ def prepare():
     bases = {}
     for persona, gender in CHARACTERS.items():
         before = set(bpy.context.scene.objects)
-        import_character(SOURCES / f'{gender}-medium.glb')
+        import_character(body_source(f'{gender}-medium.glb'))
         imported = list(set(bpy.context.scene.objects)-before)
         shirts, trousers, skins = [], [], []
         for obj in imported:
@@ -1708,12 +2058,479 @@ def prepare():
     return bases
 
 
+def trim_short_sleeves(obj, ratio=.56):
+    """Trim both sleeves cleanly above the elbow without touching the torso.
+
+    Bisects the sleeve tube at `ratio` between shoulder and elbow, then floods
+    upward from the wrist cuff so only the lower sleeve is removed, never the
+    adjacent ribcage.
+    """
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    for side, sign in (('left', 1), ('right', -1)):
+        a = anchor_position('shoulder_' + side)
+        b = anchor_position('elbow_' + side)
+        w = anchor_position('wrist_' + side)
+        axis = (b - a).normalized()
+        cut = a.lerp(b, ratio)
+        # Seed only vertices genuinely on this arm below the elbow (well clear of torso).
+        def arm_dist(p):
+            ab = w - a
+            t = max(0.0, min(1.0, (p - a).dot(ab) / max(ab.length_squared, 1e-8)))
+            return (p - (a + ab * t)).length
+
+        near = [f for f in bm.faces if any(v.co.x * sign > .14 and arm_dist(v.co) < .085 and abs((v.co - cut).dot(axis)) < .07 for v in f.verts)]
+        if near:
+            geom = list({v for f in near for v in f.verts}) + list({e for f in near for e in f.edges}) + near
+            bmesh.ops.bisect_plane(bm, geom=geom, plane_co=cut, plane_no=axis, dist=1e-6)
+        # Flood upward from wrist-side vertices staying strictly on the distal side of `cut`.
+        seeds = [v for v in bm.verts if v.co.x * sign > .18 and (v.co - b).dot(axis) > .02 and arm_dist(v.co) < .075]
+        visited = set(seeds)
+        stack = list(seeds)
+        while stack:
+            v = stack.pop()
+            for e in v.link_edges:
+                o = e.other_vert(v)
+                if o not in visited and (o.co - cut).dot(axis) >= -5e-4 and o.co.x * sign > .14:
+                    visited.add(o); stack.append(o)
+        drop = [f for f in bm.faces if all(v in visited for v in f.verts) and (f.calc_center_median() - cut).dot(axis) > 1e-4]
+        if drop:
+            bmesh.ops.delete(bm, geom=drop, context='FACES')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bm.to_mesh(obj.data); bm.free(); obj.data.update()
+
+
+def relax_jersey_top(obj):
+    """Give the football jersey a relaxed, straight athletic hang instead of a tight waist pinch."""
+    arms = [(1 if side == 'left' else -1, anchor_position('shoulder_' + side), anchor_position('elbow_' + side))
+            for side in ('left', 'right')]
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    for v in bm.verts:
+        if v.co.z >= 1.385:
+            continue
+        is_sleeve = False
+        for sign, a, b in arms:
+            if v.co.x * sign > .162 and v.co.z > 1.18:
+                ab = b - a
+                t_arm = max(0.0, min(1.0, (v.co - a).dot(ab) / max(ab.length_squared, 1e-8)))
+                proj = a + ab * t_arm
+                rad = v.co - proj
+                if rad.length < .088 and t_arm > .08:
+                    if rad.length > 1e-5:
+                        v.co += rad.normalized() * (.011 * smooth01((t_arm - .08) / .38))
+                    is_sleeve = True
+                    break
+        if is_sleeve:
+            continue
+        t_top = smooth01((1.385 - v.co.z) / .14)
+        t_waist = smooth01((1.26 - v.co.z) / .21)
+        dx, dy = v.co.x, v.co.y - CY
+        r = math.hypot(dx, dy)
+        if r > .01:
+            ex = .008 * t_top + .018 * t_waist
+            ey = .008 * t_top + .015 * t_waist
+            # Taper the very bottom cut edge inward 0.5mm so `skirt` meets it with no shadow ridge.
+            edge_tuck = .0006 * smooth01((1.036 - v.co.z) / .006)
+            v.co.x += (dx / r) * (ex - edge_tuck)
+            v.co.y += (dy / r) * (ey - edge_tuck)
+    interior = [v for v in bm.verts if not v.is_boundary and 1.04 < v.co.z < 1.35 and abs(v.co.x) < .18]
+    for _ in range(2):
+        bmesh.ops.smooth_vert(bm, verts=interior, factor=.25, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+    bm.to_mesh(obj.data); bm.free(); obj.data.update()
+    bpy.context.view_layer.update()
+
+
+def body_skin_texel(skin):
+    """(material index, UV) of a plain bare-arm texel for tone-matched skin."""
+    uv = skin.data.uv_layers.active
+    world = skin.matrix_world
+    loops = [(p.material_index, l) for p in skin.data.polygons
+             if abs((world @ p.center).x) > .17 and 1.08 < (world @ p.center).z < 1.28
+             for l in p.loop_indices]
+    if not loops:
+        loops = [(p.material_index, l) for p in skin.data.polygons
+                 if 0.20 < (world @ p.center).z < 0.36 for l in p.loop_indices]
+    index = max({m for m, _l in loops}, key=lambda m: sum(1 for k, _l in loops if k == m))
+    mat = skin.data.materials[index]
+    samples = [uv.data[l].uv.copy() for m, l in loops if m == index]
+    node = base_color_image_node(mat)
+    if not node or not node.image:
+        return index, tuple(samples[0])
+    w, h = node.image.size
+    pixels = np.empty(w * h * 4, np.float32); node.image.pixels.foreach_get(pixels)
+    pixels = pixels.reshape(h, w, 4)[..., :3]
+    rgb = np.array([pixels[min(h - 1, int((s.y % 1) * h)), min(w - 1, int((s.x % 1) * w))] for s in samples])
+    best = int(np.argmin(((rgb - np.median(rgb, axis=0)) ** 2).sum(1)))
+    return index, tuple(samples[best])
+
+
+def dress_as_body_skin(obj, skin, texel):
+    """Assign the hero's body skin material so knees tint with every skin tone."""
+    index, uv = texel
+    data = obj.data
+    data.materials.clear(); data.materials.append(skin.data.materials[index])
+    for layer in list(data.uv_layers):
+        data.uv_layers.remove(layer)
+    uv_layer = data.uv_layers.new(name=skin.data.uv_layers.active.name)
+    for entry in uv_layer.data:
+        entry.uv = uv
+    for src_attr in skin.data.color_attributes:
+        if src_attr.domain == 'CORNER':
+            attr = data.color_attributes.new(src_attr.name, 'BYTE_COLOR', 'CORNER')
+            for entry in attr.data:
+                entry.color = (1.0, 1.0, 1.0, 1.0)
+    if 'Color' in data.color_attributes:
+        data.color_attributes.active_color_name = 'Color'
+        data.color_attributes.default_color_name = 'Color'
+    return obj
+
+
+def _back_project(torso, x, z, offset=.0042):
+    """Project a back-of-jersey coordinate (x, z) onto `torso` along -Y."""
+    hit, normal, _i, _d = torso.ray_cast(Vector((x, .45, z)), Vector((0.0, -1.0, 0.0)), .7)
+    if hit is None:
+        return on_surface(torso, z, math.pi / 2, offset)
+    n = normal if normal.y >= 0 else -normal
+    return hit + n * offset, n
+
+
+def _back_quad_grid(name, torso, corners, mat, nu=4, nv=6, offset=.0034):
+    """Flat bilinear patch projected cleanly onto the jersey back along -Y.
+    `corners` = (bl, br, tr, tl) in (x, z) metres, viewed from +Y (+X is left)."""
+    bl, br, tr, tl = corners
+    verts = []
+    for iv in range(nv + 1):
+        v = iv / nv
+        lx = bl[0] + (tl[0] - bl[0]) * v; lz = bl[1] + (tl[1] - bl[1]) * v
+        rx = br[0] + (tr[0] - br[0]) * v; rz = br[1] + (tr[1] - br[1]) * v
+        for iu in range(nu + 1):
+            u = iu / nu
+            p, _n = _back_project(torso, lx + (rx - lx) * u, lz + (rz - lz) * u, offset)
+            verts.append(tuple(p))
+    stride = nu + 1
+    faces = [(iv * stride + iu, iv * stride + iu + 1, (iv + 1) * stride + iu + 1, (iv + 1) * stride + iu)
+             for iv in range(nv) for iu in range(nu)]
+    obj = mesh(name, verts, faces, mat, False)
+    sol = obj.modifiers.new('Print thickness', 'SOLIDIFY')
+    sol.thickness = .0022
+    sol.offset = -1.0
+    return obj
+
+
+def _back_zero_loop(name, torso, x_l, x_r, zb, zt, stroke, ch, mat, offset=.0034):
+    """Single continuous mitered varsity '0' projected flush onto the jersey back."""
+    ich = ch * .55
+    outer = [
+        (x_l - ch, zt), (x_r + ch, zt),
+        (x_r, zt - ch), (x_r, zb + ch),
+        (x_r + ch, zb), (x_l - ch, zb),
+        (x_l, zb + ch), (x_l, zt - ch),
+    ]
+    inner = [
+        (x_l - stroke - ich, zt - stroke), (x_r + stroke + ich, zt - stroke),
+        (x_r + stroke, zt - stroke - ich), (x_r + stroke, zb + stroke + ich),
+        (x_r + stroke + ich, zb + stroke), (x_l - stroke - ich, zb + stroke),
+        (x_l - stroke, zb + stroke + ich), (x_l - stroke, zt - stroke - ich),
+    ]
+    steps = 4
+    out_ring, in_ring = [], []
+    for k in range(len(outer)):
+        o0, o1 = outer[k], outer[(k + 1) % len(outer)]
+        i0, i1 = inner[k], inner[(k + 1) % len(inner)]
+        for s in range(steps):
+            t = s / steps
+            out_ring.append(_back_project(torso, o0[0] + (o1[0] - o0[0]) * t, o0[1] + (o1[1] - o0[1]) * t, offset)[0])
+            in_ring.append(_back_project(torso, i0[0] + (i1[0] - i0[0]) * t, i0[1] + (i1[1] - i0[1]) * t, offset)[0])
+    m = len(out_ring)
+    verts = [tuple(p) for p in out_ring] + [tuple(p) for p in in_ring]
+    faces = [(k, m + k, m + (k + 1) % m, (k + 1) % m) for k in range(m)]
+    obj = mesh(name, verts, faces, mat, False)
+    sol = obj.modifiers.new('Print thickness', 'SOLIDIFY')
+    sol.thickness = .0022
+    sol.offset = -1.0
+    return obj
+
+
+def _extract_z_boundary_loops(bm, z_target, tol=.006):
+    """Extract ordered closed boundary vertex loops lying on `z ≈ z_target`."""
+    adj = {}
+    for e in bm.edges:
+        if not e.is_boundary:
+            continue
+        v0, v1 = e.verts
+        if abs(v0.co.z - z_target) <= tol and abs(v1.co.z - z_target) <= tol:
+            adj.setdefault(v0, []).append(v1)
+            adj.setdefault(v1, []).append(v0)
+    visited, loops = set(), []
+    for start in list(adj):
+        if start in visited:
+            continue
+        loop = []
+        cur, prev = start, None
+        while cur is not None and cur not in visited:
+            visited.add(cur)
+            loop.append(cur.co.copy())
+            nxt = [nb for nb in adj.get(cur, []) if nb is not prev and nb not in visited]
+            prev, cur = cur, (nxt[0] if nxt else None)
+        if len(loop) >= 8:
+            loops.append(loop)
+    return loops
+
+
+def soccer_kit_gear(torso, top, full_arms, legs, trousers, skin, hem_row):
+    """Level 7 - Soccer Kit: short-sleeve royal blue #10 jersey, seamless athletic
+    white shorts with blue side stripes, tone-matched bare knees, and knee-high
+    striped football socks."""
+    # 1. White ribbed short-sleeve cuffs clearly wrapping the relaxed mid-bicep sleeve trim.
+    top_tree = surface_tree([top])
+    for side, sign in (('left', 1), ('right', -1)):
+        rings, _a, _f, _o = limb_rings(full_arms, side, [.465, .515, .570], .0155, start='shoulder', end='elbow')
+        inner_cuff, _a, _f, _o = limb_rings(full_arms, side, [.565], .0095, start='shoulder', end='elbow')
+        loft('jersey sleeve cuff', [row for _c, row in rings] + [inner_cuff[0][1]], SOCCER_WHITE, True, .0030)
+        rim('sleeve cuff navy trim', rings[-1][1], .0024, SOCCER_NAVY, True)
+        # Triple white athletic shoulder stripes starting cleanly outside the collar seam.
+        a_sh = anchor_position('shoulder_' + side)
+        a_el = anchor_position('elbow_' + side)
+        cuff_top = a_sh.lerp(a_el, .48)
+        for dy in (-.013, 0.0, .013):
+            stripe_pts = []
+            for k in range(11):
+                u = k / 10
+                px = sign * (.084 + (abs(cuff_top.x) - .084) * u)
+                py = -.012 + dy
+                pz = 1.425 - (1.425 - cuff_top.z) * (u ** 1.55)
+                origin = Vector((px + sign * .06 * u, py, pz + .10 * (1 - u * .6)))
+                direction = Vector((-sign * .55 * u, 0.0, -(1 - .35 * u))).normalized()
+                hit, _n, _i, _d = top_tree.ray_cast(origin, direction, .25)
+                if hit is not None:
+                    stripe_pts.append(hit + (-direction) * .0026)
+            if len(stripe_pts) >= 4:
+                rim('shoulder athletic stripe', stripe_pts, .0027, SOCCER_WHITE)
+
+    # 2. Tight athletic V-neck ribbed collar hugging the real neck ring (z~1.425)
+    #    and dipping into a clean front V at z=1.350 without spreading onto shoulders.
+    neck_tree = surface_tree([top, skin], lambda c: c.z > 1.31 and abs(c.x) < .115)
+    raw_collar, raw_inner = [], []
+    n_col = 48
+    for i in range(n_col):
+        a = i * TAU / n_col
+        da = ((a - FRONT + math.pi) % TAU) - math.pi
+        v_drop = max(0.0, 1.0 - abs(da) / .58)
+        z = 1.425 - .075 * (v_drop ** 1.18)
+        p, _n = on_surface(neck_tree, z, a, .0042)
+        raw_collar.append((abs(da), p))
+        q, _n = on_surface(neck_tree, z - .007, a, .0045)
+        raw_inner.append((abs(da), q))
+    collar_pts, inner_pts = [], []
+    for i in range(n_col):
+        da, p = raw_collar[i]
+        if da < .08:
+            collar_pts.append(p)
+            inner_pts.append(raw_inner[i][1])
+        else:
+            collar_pts.append((raw_collar[(i - 1) % n_col][1] + p * 2 + raw_collar[(i + 1) % n_col][1]) * .25)
+            inner_pts.append((raw_inner[(i - 1) % n_col][1] + raw_inner[i][1] * 2 + raw_inner[(i + 1) % n_col][1]) * .25)
+    rim('jersey v-neck collar', collar_pts, .0052, SOCCER_WHITE, True)
+    rim('jersey v-neck navy trim', inner_pts, .0023, SOCCER_NAVY, True)
+    v_rows = []
+    for j in range(6):
+        t = j / 5
+        z = 1.423 - .072 * t
+        half_a = .40 * (1 - t) + .02
+        v_rows.append([on_surface(neck_tree, z, FRONT + half_a * (2 * i / 6 - 1), .0022)[0] for i in range(7)])
+    loft('jersey v-neck insert', v_rows, SOCCER_NAVY)
+
+    # 3. Full-width athletic white chest band wrapping cleanly into the navy flanks.
+    chest_span = 1.28
+    body_panel('jersey white chest band', torso, 1.240, 1.186, FRONT, lambda z: chest_span, SOCCER_WHITE, .0028, rows=10, cols=28)
+    for z_line, mat_line, rad in ((1.243, SOCCER_NAVY, .0024), (1.183, SOCCER_NAVY, .0024),
+                                  (1.250, SOCCER_GOLD, .0016), (1.176, SOCCER_GOLD, .0016)):
+        line_pts = [on_surface(torso, z_line, FRONT + chest_span * (2 * i / 28 - 1), .0034)[0] for i in range(29)]
+        rim('chest band stripe', line_pts, rad, mat_line)
+    for side_angle in (0.0, math.pi):
+        flank = body_panel('jersey flank panel', torso, 1.205, .890, side_angle, lambda z: .20, SOCCER_NAVY, .0026, rows=14, cols=6)
+        for col in (0, -1):
+            rim('jersey flank piping', [row[col] for row in flank], .0018, SOCCER_WHITE)
+    rim('jersey white hem trim', [p + flat(p - Vector((0, CY, p.z))) * .002 for p in hem_row], .0028, SOCCER_WHITE, True)
+
+    # 4. Left-chest gold-trimmed club shield crest + champion star; right-chest athletic chevron.
+    crest_p, crest_n = on_surface(torso, 1.298, FRONT + .38, .0045)
+    crest_n = flat(crest_n)
+    crest_side = Vector((0, 0, 1)).cross(crest_n).normalized()
+    crest_up = crest_n.cross(crest_side).normalized()
+    shield_out = [(-.015, .017), (.015, .017), (.015, -.002), (0, -.019), (-.015, -.002)]
+    rim('club crest gold frame', [crest_p + crest_n * .003 + crest_side * u + crest_up * v for u, v in shield_out], .0024, SOCCER_GOLD, True)
+    crest_verts = [tuple(crest_p + crest_n * (.0015 + d) + crest_side * (u * .86) + crest_up * (v * .86))
+                   for d in (0.0, .0025) for u, v in shield_out]
+    crest_faces = [(0, 4, 3, 2, 1), (5, 6, 7, 8, 9)] + [(i, (i + 1) % 5, 5 + (i + 1) % 5, 5 + i) for i in range(5)]
+    mesh('club crest shield', crest_verts, crest_faces, SOCCER_NAVY, False)
+    star_p, _sn = on_surface(torso, 1.330, FRONT + .38, .0055)
+    star('champion crest star', star_p, .0090, SOCCER_GOLD, 5)
+    chev_p, chev_n = on_surface(torso, 1.298, FRONT - .38, .0045)
+    chev_n = flat(chev_n)
+    chev_side = Vector((0, 0, 1)).cross(chev_n).normalized()
+    chev_up = chev_n.cross(chev_side).normalized()
+    for dz in (-.005, .005):
+        chev = [chev_p + chev_n * .002 + chev_side * u + chev_up * (v + dz)
+                for u, v in ((-.014, -.004), (0.0, .004), (.014, -.004))]
+        rim('chest athletic chevron', chev, .0022, SOCCER_WHITE)
+
+    # 5. Crisp screen-printed flat varsity block number "10" on the jersey back.
+    #    Looking at the back (+Y): viewer-left is +X, viewer-right is -X.
+    zt, zb = 1.270, 1.100
+    # Digit "1" (flush non-overlapping stem, base serif and top angled flag)
+    _back_quad_grid('jersey number 1 stem', torso, ((.063, zb + .018), (.041, zb + .018), (.041, zt), (.063, zt)), SOCCER_WHITE, nu=3, nv=8)
+    _back_quad_grid('jersey number 1 base', torso, ((.080, zb), (.024, zb), (.024, zb + .018), (.080, zb + .018)), SOCCER_WHITE, nu=4, nv=2)
+    _back_quad_grid('jersey number 1 flag', torso, ((.084, zt - .044), (.063, zt - .021), (.063, zt), (.084, zt - .025)), SOCCER_WHITE, nu=3, nv=3)
+    # Digit "0" (single continuous mitered octagonal varsity loop)
+    _back_zero_loop('jersey number 0', torso, -.006, -.088, zb, zt, .019, .024, SOCCER_WHITE)
+
+    # 6. Tone-matched bare skin knees & lower thighs (`fitted hose leg` x 2, tapering cleanly inside shorts).
+    skin_texel = body_skin_texel(skin)
+    bare_zs = [z for z in legs.ZS if z <= .60]
+    if bare_zs[-1] < .59:
+        bare_zs.append(.60)
+    for side in (-1, 1):
+        rows = [[legs.point(side, z, i * TAU / 48, -.001 - .005 * smooth01((z - .555) / .035)) for i in range(48)] for z in bare_zs]
+        bare_leg = loft('fitted hose leg', rows, skin.data.materials[skin_texel[0]], True, .002)
+        dress_as_body_skin(bare_leg, skin, skin_texel)
+
+    # 7. Classic straight-cut athletic white football shorts (`fitted hose seat`),
+    #    built procedurally from clean geometric cross-sections (zero body molding).
+    lc_l = legs.sample(1, .555)[0]
+    lc_r = legs.sample(-1, .555)[0]
+    leg_cx = max(.096, (lc_l.x - lc_r.x) * .5)
+    leg_cy = (lc_l.y + lc_r.y) * .5
+    tube_cx = leg_cx + .007
+    leg_rx = min(.096 if persona == 'male' else .091, tube_cx - .012)
+    leg_ry = .124 if persona == 'male' else .116
+    hip_rx = tube_cx + leg_rx - .008
+    hip_ry = .144 if persona == 'male' else .136
+
+    n_waist = 48
+    half_n = n_waist // 2
+    trunk_specs = [
+        (.905, hip_rx * .84, hip_ry * .84),
+        (.875, hip_rx * .94, hip_ry * .95),
+        (.835, hip_rx * .99, hip_ry * 1.00),
+        (.790, hip_rx * 1.00, hip_ry * 1.00),
+        (.750, hip_rx * 1.01, hip_ry * .99),
+        (.718, hip_rx * 1.01, hip_ry * .98),
+    ]
+
+    def _squircle(a, rx, ry, cy, z):
+        sa, ca = math.sin(a), -math.cos(a)
+        sx = math.copysign(abs(sa) ** .88, sa)
+        sy = math.copysign(abs(ca) ** .88, ca)
+        return Vector((rx * sx, cy + ry * sy, z))
+
+    verts = []
+    faces = []
+    trunk_rows = []
+    for z, rx, ry in trunk_specs:
+        row_idx = []
+        for i in range(n_waist):
+            row_idx.append(len(verts))
+            verts.append(_squircle(i * TAU / n_waist, rx, ry, leg_cy, z))
+        trunk_rows.append(row_idx)
+    for j in range(len(trunk_rows) - 1):
+        r0, r1 = trunk_rows[j], trunk_rows[j + 1]
+        for i in range(n_waist):
+            ni = (i + 1) % n_waist
+            faces.append((r0[i], r1[i], r1[ni], r0[ni]))
+
+    # Flat relaxed fabric crotch saddle connecting front-center (0) to back-center (half_n).
+    bot = trunk_rows[-1]
+    p_front, p_back = verts[bot[0]], verts[bot[half_n]]
+    bridge_idx = []
+    for k in (1, 2, 3):
+        u = k / 4.0
+        bridge_idx.append(len(verts))
+        verts.append(Vector((0.0, p_front.y + (p_back.y - p_front.y) * u, .712 - .004 * math.sin(math.pi * u))))
+
+    left_base = [bot[i] for i in range(half_n + 1)] + list(reversed(bridge_idx))
+    right_base = [bot[i % n_waist] for i in range(half_n, n_waist + 1)] + bridge_idx
+    leg_zs = [.692, .662, .628, .592, .555]
+    hem_loops = []
+    for side, base_loop in ((1, left_base), (-1, right_base)):
+        cx = side * tube_cx
+        base_pts = [verts[idx] for idx in base_loop]
+        m = len(base_loop)
+        # Distribute angles cleanly around the leg cylinder preserving order.
+        angles = [math.atan2(p.y - leg_cy, p.x - cx) for p in base_pts]
+        prev_ring = base_loop
+        last_pts = None
+        for z in leg_zs:
+            t = smooth01((.718 - z) / .115)
+            flare = 1.0 + .035 * smooth01((.718 - z) / .163)
+            cur_ring = []
+            cur_pts = []
+            for k in range(m):
+                p0 = base_pts[k]
+                target = Vector((cx + leg_rx * flare * math.cos(angles[k]), leg_cy + leg_ry * flare * math.sin(angles[k]), z))
+                p = Vector((p0.x + (target.x - p0.x) * t, p0.y + (target.y - p0.y) * t, z))
+                if side > 0 and p.x < .010 * t: p.x = .010 * t
+                if side < 0 and p.x > -.010 * t: p.x = -.010 * t
+                cur_ring.append(len(verts))
+                verts.append(p)
+                cur_pts.append(p)
+            for k in range(m):
+                nk = (k + 1) % m
+                faces.append((prev_ring[k], cur_ring[k], cur_ring[nk], prev_ring[nk]))
+            prev_ring = cur_ring
+            last_pts = cur_pts
+        hem_loops.append(last_pts)
+
+    shorts = mesh('fitted hose seat', [tuple(p) for p in verts], faces, SOCCER_WHITE, True)
+    bm = bmesh.new(); bm.from_mesh(shorts.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mid_verts = [v for v in bm.verts if not v.is_boundary and .58 < v.co.z < .74]
+    for _ in range(2):
+        bmesh.ops.smooth_vert(bm, verts=mid_verts, factor=.28, use_axis_x=True, use_axis_y=True, use_axis_z=False)
+    bm.to_mesh(shorts.data); bm.free(); shorts.data.update()
+    cloth_uv(shorts)
+    sol = shorts.modifiers.new('Shorts cloth thickness', 'SOLIDIFY')
+    sol.thickness = .0045
+    sol.offset = -1.0
+    for loop_pts in hem_loops:
+        rim('shorts blue hem piping', loop_pts, .0030, SOCCER_BLUE, True)
+    shorts_tree = surface_tree([shorts])
+    for sign in (-1, 1):
+        for dy in (-.013, .013):
+            stripe = []
+            for k in range(13):
+                z = .880 - (.880 - .558) * (k / 12)
+                hit, n, _i, _d = shorts_tree.ray_cast(Vector((sign * .45, leg_cy + dy, z)), Vector((-sign, 0.0, 0.0)), .6)
+                if hit is not None:
+                    stripe.append(hit + (n if n.x * sign > 0 else -n) * .0024)
+            if len(stripe) >= 4:
+                rim('shorts blue side stripe', stripe, .0038, SOCCER_BLUE)
+
+    # 8. Knee-high royal blue football socks (clear of the calf skin) with folded white striped cuffs.
+    sock_zs = [z for z in legs.ZS if z <= .435]
+    if sock_zs[-1] < .430:
+        sock_zs.append(.435)
+    for side in (-1, 1):
+        sock_rows = [[legs.point(side, z, i * TAU / 48, .0078) for i in range(48)] for z in sock_zs]
+        sock = loft('football knee sock', sock_rows, SOCCER_BLUE, True, .0025)
+        cloth_uv(sock)
+        cuff_rows = [[legs.point(side, z, i * TAU / 48, .0108) for i in range(48)] for z in (.382, .398, .416, .436)]
+        cuff = loft('football sock cuff', cuff_rows, SOCCER_WHITE, True, .0025)
+        cloth_uv(cuff)
+        rim('sock top blue stripe', [legs.point(side, .424, i * TAU / 48, .0128) for i in range(48)], .0028, SOCCER_BLUE, True)
+        rim('sock lower navy stripe', [legs.point(side, .403, i * TAU / 48, .0128) for i in range(48)], .0026, SOCCER_NAVY, True)
+
+
 OUTFITS = [('starter', '#536776'), ('bard', '#A4566B'), ('vocab-ranger', '#38634D'), ('grammar-mage', '#604571'),
            ('story-keeper', '#913E37'), ('black-mage', '#8E2A2F'), ('honor-knight', '#375B80'),
-           ('cartographer', '#2D6468'), ('healer', '#E2DBCA'), ('alchemist', '#7A4B27'), ('horse-keeper', '#6B2336')]
+           ('cartographer', '#2D6468'), ('soccer-kit', '#1D52B3'), ('healer', '#E2DBCA'), ('alchemist', '#7A4B27'),
+           ('horse-keeper', '#6B2336')] + [(s[0], s[1]) for s in outfits_extra.EXTRA_OUTFIT_SPECS]
+if 'OUTFIT_ITEMS' in os.environ:
+    _wanted_outfits = {name.strip() for name in os.environ['OUTFIT_ITEMS'].split(',') if name.strip()}
+    OUTFITS = [entry for entry in OUTFITS if entry[0] in _wanted_outfits]
 HEMS = {'starter': .83, 'bard': .83, 'vocab-ranger': .83, 'grammar-mage': .205, 'black-mage': .235,
-        'story-keeper': .67, 'honor-knight': .67, 'cartographer': .47, 'healer': .205,
-        'alchemist': .26, 'horse-keeper': .67}
+        'story-keeper': .67, 'honor-knight': .67, 'cartographer': .47, 'soccer-kit': .885, 'healer': .205,
+        'alchemist': .26, 'horse-keeper': .67,
+        **{s[0]: s[2] for s in outfits_extra.EXTRA_OUTFIT_SPECS}}
 
 
 def garments(base):
@@ -1722,19 +2539,70 @@ def garments(base):
     slot = 'outfit'
     legs = None
     neck = lambda c: c.z > 1.33 and abs(c.x) < .12
+    sh_l = anchor_position('shoulder_left')
+    sh_r = anchor_position('shoulder_right')
+    def _top_ribcage_only(c):
+        return c.z >= 1.030 and sh_r.x + .012 < c.x < sh_l.x - .012
+
+    def _extra_ctx(torso, ribcage, arms, full_arms, drape_tree, legs_fit, cloth_mat, hem_pts):
+        return {
+            'torso': torso, 'ribcage': ribcage, 'arms': arms, 'full_arms': full_arms, 'drape_tree': drape_tree,
+            'legs': legs_fit, 'trousers': trousers, 'skin': skin, 'shirt': shirt,
+            'cloth': cloth_mat, 'hem_row': hem_pts, 'anchor_position': anchor_position,
+            'fitted_ring': fitted_ring, 'loft': loft, 'cloth_uv': cloth_uv,
+            'duplicate': duplicate, 'rim': rim, 'smooth01': smooth01,
+            'body_skin_texel': body_skin_texel, 'dress_as_body_skin': dress_as_body_skin,
+            'body_panel': body_panel, 'surface_path': surface_path, 'ribbon': ribbon,
+            'on_surface': on_surface, 'limb_rings': limb_rings, 'stud': stud,
+            'star': star, 'facing_box': facing_box, 'hem_bands': hem_bands,
+            'flat': flat, 'box': box, 'drape': drape, 'prism': prism, 'ell': ell,
+            'hooded': hooded, 'mine': mine, 'dome': dome, 'bell_cuffs': bell_cuffs,
+            'outline': outline, 'skirt': skirt, 'top': top, 'tag': tag, 'radial': radial,
+            'contour_point': contour_point, 'torso_point': torso_point, 'heading_gap': heading_gap,
+            'plate': plate, 'body_plate': body_plate, 'plate_offset': plate_offset, 'plate_badge': plate_badge,
+            'leg_plate': leg_plate, 'heart_rows': heart_rows, 'outwards': outwards, 'star_shape': star_shape,
+            'torus': torus, 'stretch': stretch, 'surface_tree': surface_tree,
+            'surface_badge': surface_badge, 'leaf_shape': leaf_shape, 'clasp_chain': clasp_chain,
+            'join_parts': join_parts,
+        }
+
     for item, color in OUTFITS:
         cloth = material(f'{item} / woven cloth', color, .92)
         surface_maps(cloth, OUT/'textures/cloth-normal.png', OUT/'textures/cloth-roughness.png', .28)
         top = duplicate(shirt, 'fitted long-sleeve tunic', cloth)
         trim_under_belt(top)
+        if item == 'soccer-kit':
+            trim_short_sleeves(top)
+            relax_jersey_top(top)
+        elif item in outfits_extra.EXTRA_SHORT_SLEEVES:
+            trim_short_sleeves(top, outfits_extra.EXTRA_SHORT_SLEEVES[item])
         cloth_uv(top)
         hem = HEMS[item]
         # A close-cut tunic below the waist, not the previous rigid flared skirt.
-        rx = .204 if persona == 'male' else .194
-        ry = .169 if persona == 'male' else .160
+        rx = (.194 if persona == 'male' else .184) if item == 'soccer-kit' else (.204 if persona == 'male' else .194)
+        ry = (.162 if persona == 'male' else .154) if item == 'soccer-kit' else (.169 if persona == 'male' else .160)
         robe = item in FLARE
         skirt, hem_row = fitted_skirt(shirt, hem, rx, ry, cloth, FLARE.get(item, 0),
-                                      dagged(.045, 11) if item == 'black-mage' else None)
+                                      dagged(.045, 11) if item == 'black-mage' else None,
+                                      seamless=(item == 'soccer-kit'),
+                                      waist_src=(top if item == 'soccer-kit' else None))
+        if item == 'soccer-kit':
+            torso = surface_tree([top, skirt])
+            full_arms = surface_tree([shirt])
+            if legs is None: legs = LegFit(trousers, skin)
+            soccer_kit_gear(torso, top, full_arms, legs, trousers, skin, hem_row)
+            continue
+        if item in outfits_extra.EXTRA_CUSTOM_WAIST:
+            torso = surface_tree([top, skirt])
+            ribcage = surface_tree([(top, _top_ribcage_only), skirt])
+            arms = surface_tree([top])
+            full_arms = surface_tree([shirt])
+            drape_tree = surface_tree([top, skirt, skin], lambda c: c.z > .25 and (c.z > 1.33 or abs(c.x) < .30))
+            if legs is None: legs = LegFit(trousers, skin)
+            if item != 'tuxedo':
+                fitted_hose(legs, trousers, HOSE[item])
+            outfits_extra.build(item, _extra_ctx(torso, ribcage, arms, full_arms, drape_tree, legs, cloth, hem_row), EXTRA_OUTFIT_MATERIALS)
+            continue
         if item in ['starter', 'bard', 'vocab-ranger']:
             ring('bound hem', 0, -.015, hem, rx, ry, .002, LEATHER if item == 'starter' else GOLD)
         elif not robe:
@@ -1783,8 +2651,18 @@ def garments(base):
             healer_gear(torso, torso, drape_tree, arms, hem_row, hem, skin)
         elif item == 'alchemist':
             alchemist_gear(torso, torso, drape_tree, arms, hem_row, hem)
-        else:
+        elif item in ARMOURED:
             articulated_armour(shirt, torso, surface_tree([skirt]), arms, legs, [top, skirt, skin])
+            if item in outfits_extra.EXTRA_OUTFIT_IDS:
+                # The King's regalia (ermine cape and collar) hang over the plate.
+                drape_tree = surface_tree([top, skirt, skin] + mine('back plate', 'gorget', 'shoulder lame'),
+                                          lambda c: c.z > .25 and (c.z > 1.33 or abs(c.x) < .30))
+                outfits_extra.build(item, _extra_ctx(torso, surface_tree([(top, _top_ribcage_only), skirt]), arms,
+                                                     surface_tree([shirt]), drape_tree, legs, cloth, hem_row), EXTRA_OUTFIT_MATERIALS)
+        else:
+            ribcage = surface_tree([(top, _top_ribcage_only), skirt])
+            full_arms = surface_tree([shirt])
+            outfits_extra.build(item, _extra_ctx(torso, ribcage, arms, full_arms, drape_tree, legs, cloth, hem_row), EXTRA_OUTFIT_MATERIALS)
     bpy.data.objects.remove(shirt, do_unlink=True)
 
 
@@ -2030,8 +2908,10 @@ def hairstyles(source):
                 # The importer names COLOR_0 'Color'; the shaded material reads it.
                 obj.data.color_attributes[0].name = 'HairShade'
             # The Bun's pin is jewellery, not hair: it keeps its gold whatever
-            # hair colour the shop applies.
-            tag(obj, f'{gender} / supplied hairstyle', GOLD if 'hair pin' in obj.name else hair_material)
+            # hair colour the shop applies; so do pearls and stones set in a cut.
+            jewel = (GOLD if 'hair pin' in obj.name else HEADWEAR_MATERIALS['pearl'] if 'hair pearl' in obj.name
+                     else HEADWEAR_MATERIALS['sapphire'] if 'hair gem' in obj.name else None)
+            tag(obj, f'{gender} / supplied hairstyle', jewel or hair_material)
         for obj in imported:
             if obj.type != 'MESH': bpy.data.objects.remove(obj, do_unlink=True)
     # Close the exposed occiput behind the approved outer locks with a fitted,
@@ -2058,7 +2938,7 @@ def hairstyles(source):
             # through the forehead, which is exactly the clipping we measure.
             # The ported cuts (Braid, Bun) only tuck from the band up, so the
             # Bun's chignon, entirely below 1.69 m, stays whole under a crown.
-            ported = item in ('curly', 'bun')
+            ported = item in ('curly', 'bun', 'ponytail')
             entry = max(0, min(1, (co.z-(1.712 if ported else 1.650))/(.020 if ported else .029)))
             exit = max(0, min(1, (1.831-co.z)/.031))
             weight = (entry*entry*(3-2*entry)) * (exit*exit*(3-2*exit))
@@ -2075,6 +2955,7 @@ def hairstyles(source):
         bmesh.ops.bisect_plane(bm, geom=list(bm.verts)+list(bm.edges)+list(bm.faces),
                               plane_co=(0,0,HEAD_FIT['under_hat_z']), plane_no=(0,0,1), clear_outer=True, dist=.00001)
         bm.transform(clipped.matrix_world.inverted()); bm.to_mesh(clipped.data); bm.free()
+        headwear.tuck_under_opening(clipped)
 
 
 def hat_seat_matrix(who):
@@ -2335,18 +3216,6 @@ def torus(name, center, u, v, radius, wire, mat, segments=28, sides=10):
     return mesh(name, vertices, faces, mat)
 
 
-def bead(name, center, radius, mat):
-    data = bpy.data.meshes.new(name)
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=8, radius=radius)
-    bmesh.ops.translate(bm, verts=bm.verts, vec=center)
-    bm.to_mesh(data); bm.free()
-    obj = bpy.data.objects.new(name, data)
-    bpy.context.scene.collection.objects.link(obj)
-    for polygon in data.polygons: polygon.use_smooth = True
-    return tag(obj, name, mat)
-
-
 def ear_copy(skin, name, ear_ids, positions=None):
     """Copy of the skin keeping only the ear shells (materials, UVs, colours).
 
@@ -2430,6 +3299,14 @@ def human_ear_object(skin, name, tree, texel):
     layer = data.uv_layers.new(name=skin.data.uv_layers.active.name)
     for entry in layer.data:
         entry.uv = uv
+    for src_attr in skin.data.color_attributes:
+        if src_attr.domain == 'CORNER':
+            attr = data.color_attributes.new(src_attr.name, 'BYTE_COLOR', 'CORNER')
+            for entry in attr.data:
+                entry.color = (1.0, 1.0, 1.0, 1.0)
+    if 'Color' in data.color_attributes:
+        data.color_attributes.active_color_name = 'Color'
+        data.color_attributes.default_color_name = 'Color'
     for poly in data.polygons:
         poly.use_smooth = True
     data.update()
@@ -2680,8 +3557,7 @@ def split_ears(selected):
     The delivered ears are loose shells plugging an opening in the skin; the
     opening is capped, so any ear sits on a closed skull. Per character this makes:
       * `persona / human ears` — a sculpted anatomical ear (human_ear_model.py);
-      * `elf-ears / pointed elf ears` — the delivered ears, untouched;
-      * `pierced-ears / ...` — the sculpted ears again, with a few piercings.
+      * `elf-ears / pointed elf ears` — the delivered ears, untouched.
     Hair was fitted around the elf ears (the larger ones); the bare skull that
     leaves around the human ear is then covered by a hair shell (hair_fill.py).
     """
@@ -2705,31 +3581,8 @@ def split_ears(selected):
         slot, item = 'persona', persona
         default = human_ear_object(skin, f'{gender} • human ears', tree, texel)
         default['ear_style'] = 'human'
-        slot, item = 'accessory', 'pierced-ears'
-        pierced = human_ear_object(skin, f'{gender} / human ears', tree, texel)
-        pierced['ear_style'] = 'human'
-        created += [default, elf, pierced]
-        # Jewellery sits on the sculpted ear's outer face.
+        created += [default, elf]
         ear_points = [default.matrix_world @ v.co for v in default.data.vertices]
-        for side in (1, -1):
-            matrix = human_ear_matrix(tree, side)
-            out = (matrix.to_3x3() @ Vector((0, 0, 1))).normalized()
-            outer = []
-            for v in default.data.vertices:
-                p = default.matrix_world @ v.co
-                n = (default.matrix_world.to_3x3() @ v.normal).normalized()
-                if p.x * side > 0 and n.dot(out) > .35:
-                    outer.append((p, n))
-            name = 'left' if side > 0 else 'right'
-            for number, piece in enumerate(jewellery_layout(outer, side), 1):
-                finish = {'gold': GOLD, 'gem': GEM, 'steel': STEEL}[piece['finish']]
-                label = f'{gender} / {name} ear {piece["kind"]} {number}'
-                if piece['kind'] == 'hoop':
-                    obj = torus(label, piece['center'], piece['u'], piece['v'], piece['radius'], piece['wire'], finish)
-                else:
-                    obj = bead(label, piece['center'], piece['radius'], finish)
-                obj['part'] = 'jewellery'
-                created.append(obj)
         # Hair: cover the skull the elf-ear clearance left bare around the ear.
         attachments = {side: ear_attachment(ear_points, tree, side) for side in (1, -1)}
         elf_tree = hair_tree(elf, bpy.context.evaluated_depsgraph_get())
@@ -2785,7 +3638,7 @@ def split_ears(selected):
         cap_openings(bm, ids)
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.index in ids], context='VERTS')
         bm.to_mesh(skin.data); bm.free(); skin.data.update()
-        skin['ears'] = 'separate: persona human ears, accessory elf-ears / pierced-ears'
+        skin['ears'] = 'separate: persona human ears, accessory elf-ears'
     slot, item, persona = 'core', 'base', None
     for obj in created: obj.select_set(True)
     return created
@@ -2851,10 +3704,17 @@ def sourced_board(item, matrix):
         bpy.context.view_layer.objects.active = active
         lo = Vector([min(v.co[i] for v in mesh.vertices) for i in range(3)])
         hi = Vector([max(v.co[i] for v in mesh.vertices) for i in range(3)])
-        mesh.transform(Matrix.Translation((-(lo.x + hi.x) / 2, spec['board'] - hi.y, -(lo.z + hi.z) / 2 + spec['lift'])))
+        cx, cz = (lo.x + hi.x) / 2, (lo.z + hi.z) / 2
+        if spec.get('anchor_center'):
+            center_ys = [v.co.y for v in mesh.vertices if abs(v.co.x - cx) < .065 and abs(v.co.z - cz) < .16]
+            ref_y = max(center_ys) if center_ys else hi.y
+        else:
+            ref_y = hi.y
+        mesh.transform(Matrix.Translation((-cx, spec['board'] - ref_y, -cz + spec['lift'])))
         SOURCED_MESHES[item] = mesh
     data = SOURCED_MESHES[item].copy()
-    data.transform(matrix)
+    place = matrix @ Matrix.Diagonal((-1, 1, 1, 1)) if spec.get('anchor_center') and matrix.determinant() < 0 else matrix
+    data.transform(place)
     obj = bpy.data.objects.new(f'{item} board', data)
     bpy.context.scene.collection.objects.link(obj)
     return tag(obj, 'supplied board, crest as drawn')
@@ -2923,6 +3783,18 @@ def hold_items(selected):
                     obj['held_by'] = f'{side} fist'
                     if kind == 'weapon':
                         obj['held_arm_pose'] = held_items.arm_pose_of(item)
+                    created.append(obj)
+                # What the item carries on the back (the bow's quiver): one
+                # variant per seat, snug on a tunic or out over a cape.
+                for fit in (held_items.BACK_FITS if item in getattr(held_items, 'BACK', {}) else ()):
+                    obj = held_item_object(f'{gender} back ({fit})', held_items.BACK[item](fit), anchor_matrix('back'))
+                    back = anchor('back')
+                    obj['part'], obj['back_fit'] = 'back', fit
+                    obj['attachment'] = 'back'
+                    obj['attachment_origin'] = back['position']
+                    obj['attachment_quaternion'] = back['quaternion']
+                    obj['attachment_axes'] = 'glTF: +Y up, +Z front, metres; anatomical left/right'
+                    obj['held_arm_pose'] = held_items.arm_pose_of(item)
                     created.append(obj)
         skin['hands'] = 'separate: persona open hands, fists when holding'
     slot, item, persona = 'core', 'base', None
@@ -3109,25 +3981,35 @@ def export():
                 continue
             if skins.get(persona_id):
                 obj['conformed_vertices'] = conform_hair_to_head(obj, skins[persona_id])
+    # The long cuts lie over the clothes: once per back-fit group (hair_drape.py).
+    draped, emptied = hair_drape.drape_over_clothes(
+        [obj for obj in bpy.context.selected_objects if obj.type == 'MESH'], bpy.context.evaluated_depsgraph_get(),
+        hair_drape.snug_backs((ROOT / 'src' / 'items-3d-model.mjs').read_text()), keep_faces)
+    for obj in draped:
+        objects.append(obj); obj.select_set(True)
+    for obj in emptied:
+        objects.remove(obj); bpy.data.objects.remove(obj, do_unlink=True)
     # Last geometry step: every haircut is already fitted around the elf ears.
     split_ears(list(bpy.context.selected_objects))
     # Held items come last: they sit on the finished forearm and hand frames.
     hold_items(list(bpy.context.selected_objects))
     bend_weapon_arms(list(bpy.context.selected_objects))
+    # Export-time passes, once every piece is fitted, split and posed.
+    triangle_budget.fit(objects)
+    catalogue_hygiene.before_export(objects)
     bpy.ops.export_scene.gltf(filepath=str(OUT / 'catalogue.glb'), export_format='GLB', use_selection=True,
                               export_apply=True, export_yup=True, export_animations=False, export_extras=True)
-    manifest = {}
-    for obj in bpy.context.selected_objects:
-        key = f"{obj.get('shop_slot')}:{obj.get('shop_id')}"
-        manifest[key] = manifest.get(key, 0) + 1
+    catalogue_hygiene.after_export(OUT / 'catalogue.glb')
+    # Counted on the written GLB, so `parts` is exactly what ships.
+    manifest = catalogue_hygiene.exported_parts(OUT / 'catalogue.glb')
     report = {'appearanceRevision': APPEARANCE_REVISION, 'sourceRevision': CONTRACT['revision'], 'sourcePose': CONTRACT['pose'],
-              'sourceSha256': {f'{gender}-medium.glb': hashlib.sha256((SOURCES/f'{gender}-medium.glb').read_bytes()).hexdigest() for gender in CHARACTERS.values()},
-              'anchorManifestSha256': hashlib.sha256((SOURCES/'manifest.json').read_bytes()).hexdigest(),
+              'sourceSha256': {f'{gender}-medium.glb': hashlib.sha256((BODIES/f'{gender}-medium.glb').read_bytes()).hexdigest() for gender in CHARACTERS.values()},
+              'anchorManifestSha256': hashlib.sha256((BODIES/'manifest.json').read_bytes()).hexdigest(),
               'coordinates': 'metres; Blender Z up, front -Y; glTF Y up, front +Z',
               'parts': manifest, 'staticPose': True, 'headFit': HEAD_FIT, 'headFits': HEAD_FITS}
     (OUT / 'manifest.json').write_text(json.dumps(report, indent=2) + '\n')
     # Saved workspace opens on one coherent loadout, all alternatives in Outliner.
-    defaults = {'core': 'base', 'persona': 'male', 'outfit': 'vocab-ranger', 'hair': 'short', 'accessory': 'explorer-cap', 'weapon': 'no-weapon', 'shield': 'no-shield'}
+    defaults = {'core': 'base', 'persona': 'male', 'outfit': 'vocab-ranger', 'hair': 'short', 'accessory': 'explorer-cap', 'weapon': 'no-weapon', 'shield': 'no-shield', 'shoes': 'classic-shoes'}
     for obj in bpy.context.scene.objects:
         visible = defaults.get(obj.get('shop_slot')) == obj.get('shop_id') and obj.get('hat_fit', 'open') == 'open' and obj.get('fit_persona','male') == 'male' and obj.get('part') != 'fist' and obj.get('arm_pose') in (None, 'straight')
         obj.hide_render = not visible
@@ -3189,7 +4071,15 @@ ALCH_GREEN = material('Alchemical green glow', '#62F08C', .30, 0, 2.0)
 ALCH_VIOLET = material('Alchemical violet glow', '#B67BFF', .30, 0, 1.8)
 HK_CAPE = material('Horse keeper ivory wool', '#E8E0CB', .88)
 HK_ENAMEL = material('Horse keeper burgundy enamel', '#7A1F33', .36, .15)
-BELTS = {'black-mage': BLACK_CLOTH, 'alchemist': ALCH_APRON, 'horse-keeper': LEATHER_DARK}
+ROYAL_STEEL = material('Royal blued steel', '#343E4C', .26, .85)
+KING_ENAMEL = material('Royal scarlet enamel', '#8E1B26', .28, .12)
+SOCCER_BLUE = material('Soccer kit royal blue', '#1D52B3', .84)
+SOCCER_NAVY = material('Soccer kit deep navy', '#122D64', .82)
+SOCCER_WHITE = material('Soccer kit athletic white', '#EFF2F6', .84)
+SOCCER_GOLD = material('Soccer kit championship gold', '#E3B646', .38, .45)
+EXTRA_OUTFIT_MATERIALS = outfits_extra.make_materials(material)
+BELTS = {'black-mage': BLACK_CLOTH, 'alchemist': ALCH_APRON, 'horse-keeper': LEATHER_DARK,
+         **{k: EXTRA_OUTFIT_MATERIALS[v] for k, v in outfits_extra.BELT_MATERIAL_KEYS.items()}}
 HOSE = {'grammar-mage': material('Mage plum hose', '#30243A', .90),
         'cartographer': material('Cartographer riding hose', '#3B2E24', .86),
         'healer': material('Healer linen hose', '#BDB29B', .90),
@@ -3197,7 +4087,8 @@ HOSE = {'grammar-mage': material('Mage plum hose', '#30243A', .90),
         'horse-keeper': material('Horse keeper burgundy hose', '#2E1A22', .86),
         'black-mage': material('Black mage hose', '#1B171A', .88),
         'story-keeper': material('Warrior leather hose', '#4A3527', .78),
-        'honor-knight': material('Knight navy hose', '#1F2A3B', .86)}
+        'honor-knight': material('Knight navy hose', '#1F2A3B', .86),
+        **outfits_extra.make_hose_materials(material)}
 AMBER = material('Lantern warm light', '#E6B555', .38, .05, 1.1)
 HAIR = material('Hair / selectable color', '#594432', .52)
 HAIR_DARK = material('Hair / shadow strands', '#493829', .57)
@@ -3215,9 +4106,21 @@ FINISHES = {'steel': STEEL, 'gold': GOLD, 'leather': LEATHER, 'red': RED, 'ivory
             'gem_glow': material('Luminous crystal', '#7FD3D8', .20, .10, .6),
             'leaf': material('Fresh leaf', '#6E9A55', .62),
             'verdigris': material('Verdigris steel', '#4E7775', .38, .60),
-            'emerald': material('Emerald', '#3FA886', .18, .10, .5)}
+            'emerald': material('Emerald', '#3FA886', .18, .10, .5),
+            'dark_iron': material('Blackened wrought iron', '#353A40', .52, .62),
+            'amber': material('Lantern warm amber glass', '#E2942A', .30, .04, .95),
+            'amber_core': material('Lantern golden core glass', '#FFE17A', .20, 0, 1.85)}
 HAIR_LIGHT = material('Hair / highlight strands', '#645039', .50)
 HEADWEAR_MATERIALS = headwear.make_materials(material)
+# The straw hat's sewn plait rows are texture maps written next to the others.
+headwear.surface_textures(HEADWEAR_MATERIALS, OUT / 'textures')
+FOOTWEAR_MATERIALS = {key: material(name, color, rough, metal, emit)
+                      for key, (name, color, rough, metal, emit) in footwear.MATERIALS.items()}
+# The royal sceptre shares the King's Crown gold and stones, the bow its
+# string with the linen cord.
+FINISHES.update(royal_gold=HEADWEAR_MATERIALS['gold'], ruby=HEADWEAR_MATERIALS['ruby'],
+                sapphire=HEADWEAR_MATERIALS['sapphire'], pearl=HEADWEAR_MATERIALS['pearl'],
+                cord=CORD)
 surface_maps(HAIR, OUT/'textures/hair-normal.png', OUT/'textures/hair-roughness.png', .32)
 HAIR.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=.32
 
@@ -3239,10 +4142,36 @@ def shaded_hair_material():
     return mat
 
 
+def build_footwear(bases):
+    """Build all interchangeable shoe pairs for both personas."""
+    global slot, item, persona
+    only = None
+    if 'SHOE_ITEMS' in os.environ:
+        only = {name.strip() for name in os.environ['SHOE_ITEMS'].split(',') if name.strip()}
+    for persona in CHARACTERS:
+        base = bases[persona]
+        legs = LegFit(base['trousers'], base['skin'])
+        skin = base['skin']
+        skin_texel = body_skin_texel(skin)
+
+        def emit(obj, item_id, part_name, mat_key):
+            global slot, item
+            slot, item = 'shoes', item_id
+            if mat_key == 'skin':
+                dress_as_body_skin(obj, skin, skin_texel)
+                tag(obj, f'{item_id} • {part_name}')
+            else:
+                tag(obj, f'{item_id} • {part_name}', FOOTWEAR_MATERIALS[mat_key])
+
+        footwear.build(emit, legs, only=only)
+    persona = None
+
+
 HAIR_SHADED = shaded_hair_material()
 for persona in CHARACTERS:
     garments(bases[persona])
 persona = None
+build_footwear(bases)
 # Haircuts under sign-off: HAIR_ITEMS decides which families ship. The hair
 # category stays in the game either way, with the shaved head always available.
 if HAIR_ITEMS:

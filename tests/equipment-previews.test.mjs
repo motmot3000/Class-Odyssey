@@ -17,8 +17,8 @@ function catalogue() {
 }
 
 test('the live base characters are the delivered stylized catalogue', () => {
-  assert.equal(BASE_CATALOGUE_REVISION, 'stylized-v10');
-  assert.match(BASE_CATALOGUE_URL, /assets\/character-stylized\/catalogue\.glb\?v=stylized-v10$/);
+  assert.equal(BASE_CATALOGUE_REVISION, 'stylized-v19');
+  assert.match(BASE_CATALOGUE_URL, /assets\/character-stylized\/catalogue\.glb\?v=stylized-v19$/);
   assert.notEqual(BASE_CATALOGUE_URL, CATALOGUE_REVISION);
   const data = readFileSync(new URL('../assets/character-stylized/catalogue.glb', import.meta.url));
   assert.equal(data.toString('ascii', 0, 4), 'glTF');
@@ -26,14 +26,22 @@ test('the live base characters are the delivered stylized catalogue', () => {
   assert.equal(manifest.appearanceRevision, BASE_CATALOGUE_REVISION);
   assert.ok(manifest.parts['persona:male'] > 0 && manifest.parts['persona:female'] > 0);
   assert.ok(manifest.parts['outfit:story-keeper'] > 0);
+  assert.ok(manifest.parts['outfit:soccer-kit'] > 0);
   assert.ok(manifest.parts['hair:short'] > 0 && manifest.parts['hair:long'] > 0 && manifest.parts['hair:medium-cut'] > 0 && manifest.parts['hair:curly'] > 0);
   assert.ok(manifest.parts['hair:spiky'] > 0 && manifest.parts['hair:bun'] > 0);
+  assert.ok(manifest.parts['hair:ponytail'] > 0, 'ponytail');
+  for (const id of ['pigtails', 'long-braid', 'royal-hair']) assert.equal(manifest.parts[`hair:${id}`] || 0, 0, id);
+  assert.ok(manifest.parts['hat:straw-hat'] > 0, 'straw-hat');
   assert.equal(manifest.parts['hair:straight-short'] || 0, 0);
   assert.equal(manifest.parts['hair:spiky-short'] || 0, 0);
-  assert.equal(manifest.parts['outfit:grand-archmage'] || 0, 0);
-  assert.equal(manifest.parts['weapon:lore-lantern'] || 0, 0);
-  for (const id of ['templar-dagger', 'medieval-sword', 'metal-wand', 'japanese-blade', 'wooden-staff', 'epic-sword']) assert.ok(manifest.parts[`weapon:${id}`] > 0, id);
-  for (const id of ['wooden-shield', 'knight-shield', 'hero-shield']) assert.ok(manifest.parts[`shield:${id}`] > 0, id);
+  for (const id of ['scholar', 'pirate', 'druid', 'viking', 'tuxedo', 'samurai', 'grand-archmage', 'realm-sovereign']) assert.ok(manifest.parts[`outfit:${id}`] > 0, id);
+  for (const id of ['suit', 'evening-gown', 'royal-heir', 'classy-dress']) assert.equal(manifest.parts[`outfit:${id}`] || 0, 0, id);
+  assert.equal(manifest.parts['accessory:pierced-ears'] || 0, 0);
+  assert.ok(manifest.parts['accessory:pirate-eyepatch'] > 0, 'pirate-eyepatch');
+  for (const id of ['templar-dagger', 'battle-axe', 'medieval-sword', 'lore-lantern', 'spell-grimoire', 'metal-wand', 'hunting-bow',
+    'japanese-blade', 'war-hammer', 'wooden-staff', 'knight-spear', 'royal-scepter', 'epic-sword']) assert.ok(manifest.parts[`weapon:${id}`] > 0, id);
+  for (const id of ['wooden-shield', 'stop-shield', 'police-shield', 'knight-shield', 'roman-shield', 'viking-shield', 'hero-shield', 'american-shield', 'dragon-shield', 'crystal-shield']) assert.ok(manifest.parts[`shield:${id}`] > 0, id);
+  for (const id of ['classic-shoes', 'flip-flops', 'sneakers', 'rain-boots', 'leather-boots', 'adventurer-boots', 'gladiator-sandals', 'dress-shoes', 'cowboy-boots']) assert.ok(manifest.parts[`shoes:${id}`] > 0, id);
 });
 
 test('browser catalogues stay inside the deployed page sub-path', () => {
@@ -47,7 +55,7 @@ test('baked fallback portraits match the live base so the old base never flashes
   const report = JSON.parse(readFileSync(new URL('previews/manifest.json', root)));
   assert.equal(report.portraitRevision, PORTRAIT_REVISION);
   for (const persona of ['male', 'female']) {
-    assert.match(report.portraits[persona].renderer, /stylized-v10/);
+    assert.match(report.portraits[persona].renderer, /stylized-v19/);
     const file = readFileSync(new URL(`previews/${report.portraits[persona].file}`, root));
     assert.equal(file.toString('ascii', 0, 4), 'RIFF');
   }
@@ -104,4 +112,11 @@ test('refined catalogue exports PBR fibre and facial maps', () => {
   const materials=gltf.materials;
   assert.ok(materials.some(mat=>mat.extras?.base_skin_map === 'skin' && mat.normalTexture && mat.pbrMetallicRoughness.metallicRoughnessTexture));
   assert.ok(materials.some(mat=>mat.extras?.base_skin_map === 'head' && mat.normalTexture));
+});
+
+test('3D workshop server exposes character, item and pet catalogues', () => {
+  const server = readFileSync(new URL('../tools/serve-items-3d.mjs', import.meta.url), 'utf8');
+  for (const prefix of ['/assets/items-3d/', '/assets/character-stylized/', '/assets/pets/']) {
+    assert.ok(server.includes(prefix), `workshop server must serve ${prefix}`);
+  }
 });

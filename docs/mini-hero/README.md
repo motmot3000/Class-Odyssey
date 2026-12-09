@@ -13,7 +13,9 @@ en volumes continus. Les finitions de peau et de cuir sont satinées.
 ## Fichiers
 
 - `assets/mini-hero/sunlit-adventurer.blend` : scène éditable, modèle et studio.
-- `assets/mini-hero/sunlit-adventurer.glb` : 59 pièces, 202 350 triangles, matériaux intégrés.
+- `assets/mini-hero/sunlit-adventurer.glb` : 59 pièces, 202 350 triangles, matériaux intégrés,
+  une seule scène glTF (l’export se limite à la scène active ; la scène du cube de
+  démarrage, jamais affichée, a été retirée le 2026-12-07).
 - `assets/mini-hero/sunlit-portrait.png` : rendu Cycles transparent, 1200 × 1400.
 - `assets/mini-hero/sunlit-portrait.webp` : aperçu web dérivé du véritable rendu.
 - `assets/mini-hero/provenance.json` : référence, méthode et réglages.

@@ -68,8 +68,14 @@ export function cachedHeroPortrait(look) {
 }
 
 function rememberPortrait(key, url) {
+  cache.delete(key);
   cache.set(key, url);
-  while (cache.size > MAX_CACHED_PORTRAITS) cache.delete(cache.keys().next().value);
+  while (cache.size > MAX_CACHED_PORTRAITS) {
+    const oldest = cache.keys().next().value;
+    cache.delete(oldest);
+    // An evicted portrait has to be rendered again before it counts as ready.
+    fresh.delete(oldest);
+  }
   schedulePersist();
 }
 
@@ -123,8 +129,9 @@ export async function preloadHeroPortraits(looks, onProgress = () => {}) {
     .filter(look => !settled.has(portraitKey(look)));
   report();
   for (const look of todo) {
-    try { await scheduleRender(look, { force: true }).promise; } catch { /* Keep going. */ }
-    settled.add(portraitKey(look));
+    let url = null;
+    try { url = await scheduleRender(look, { force: true }).promise; } catch { /* Keep going. */ }
+    if (url) settled.add(portraitKey(look));
     report();
   }
 }

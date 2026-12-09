@@ -18,7 +18,11 @@ stylisé, avec une anatomie et des proportions identiques à base-v2.
 
 Les cartes de relief changent la réponse à la lumière, pas les positions des
 sommets. `geometry-check.json` garde la preuve de l’invariance des quatre
-familles de géométrie. Les ancrages sont identiques au manifeste base-v2 et la
+familles de géométrie. Les mèches de base-v2 (8 pour Noa, 11 pour Mila) sont
+réunies en un seul maillage `Hair • detailed …` pour l’atlas de fibres : chaque
+modèle compte donc 7 nœuds contre 14 ou 17, avec les mêmes triangles et les
+mêmes positions par famille (51 108 triangles pour Noa, 55 460 pour Mila).
+Aucune pièce de la base n’est retirée. Les ancrages sont identiques au manifeste base-v2 et la
 pose validée avec `items/update` est conservée. Les UV/atlases de cheveux et de
 coton sont nouveaux ; les fichiers base-v2 ne sont pas remplacés.
 

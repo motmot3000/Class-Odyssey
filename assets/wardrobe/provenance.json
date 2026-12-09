@@ -1,6 +1,6 @@
 {
   "title": "Class Odyssey — Noa & Mila, modular wardrobe study",
-  "date": "2026-09-13",
+  "date": "2026-12-07",
   "userRequest": "prépare moi une démo nickel avec quelques item, habit à tester pour voir si ça marche. tu fais style link zelda mais essaie de de différencier et t'éloigner un peu. personnage style similaire mais pas reprondruire link à l'identique et faire  un version fille",
   "sourceGeometry": {
     "copyright": "Nintendo — The Legend of Zelda: Breath of the Wild",
@@ -9,24 +9,83 @@
     "trousers": "https://models.spriters-resource.com/wii_u/thelegendofzeldabreathofthewild/asset/303172/",
     "referenceListing": "https://sketchfab.com/3d-models/link-the-legend-of-zelda-breath-of-the-wild-f7446b9dd7424914a713f854c14513fc",
     "additionalReference": "https://sketchfab.com/3d-models/link-breath-of-the-wild-free-download-e1ecb04a66f24722bff0e493a8741bce",
-    "method": "The source archives publicly linked by the first listing were imported as Collada. This is a local derivative prototype, not a claim of wholly original source anatomy. The second Sketchfab model was inspected but not downloaded."
+    "method": "The source archives publicly linked by the first listing were imported as Collada. This is a local derivative prototype, not a claim of wholly original source anatomy. The second Sketchfab model was inspected but not downloaded. The archives are not in the repository: wardrobe.blend is the source scene of later builds."
   },
   "adaptation": {
     "male": "Noa: reshaped face, reduced ear tips, amber irises, recolored brows and new short chestnut hair geometry.",
-    "female": "Mila: softer/narrower facial proportions, green irises, recolored brows and new auburn bob geometry.",
-    "outfits": ["Essentiel: neutral long-sleeve cotton top", "Éclaireur: separate fitted teal waistcoat over a cream top", "Voyageur: clay-colored jacket, pocket volumes, front placket and rust scarf"],
-    "accessories": ["Separate belt satchel", "Separate belt lantern", "Independently switchable backpack and shoulder straps"],
-    "colors": ["Sage", "Mist", "Sand"],
-    "construction": "Plain shirt derived from the source torso, with added volume and thickness. Waistcoat, clothing details, hairstyles and accessories authored in Blender. A dedicated outer-surface fitting mesh prevents clothing penetration."
+    "female": "Mila: softer/narrower facial proportions, green irises, recolored brows and new auburn bob geometry, on her own body with the game's female torso.",
+    "outfits": [
+      "Essentiel: neutral long-sleeve cotton top",
+      "Éclaireur: separate sleeveless teal waistcoat with bound edges over a cream top",
+      "Voyageur: clay-colored top, pocket volumes, front placket and rust scarf"
+    ],
+    "accessories": [
+      "One waist belt shared by the satchel and the lantern",
+      "Belt satchel on the front of the left hip and belt lantern on the front of the right hip, clear of the hanging hands",
+      "Backpack resting on the back: one fit over the top (Essentiel, Voyageur), one over the waistcoat (Éclaireur)"
+    ],
+    "colors": [
+      "Sage",
+      "Mist",
+      "Sand"
+    ],
+    "construction": "Plain shirt derived from the source torso, with added volume and thickness; each body has one shirt, recoloured per outfit. Waistcoat cut from the shirt cage, clothing details, hairstyles and accessories authored in Blender and fitted to Noa's posed shirt, then carried onto Mila through paired fitting surfaces. Rigid pieces rest on the outermost layer they meet."
+  },
+  "gameBodies": {
+    "pose": {
+      "armsFromT": 82,
+      "elbowFlexion": 8,
+      "fingerFlexion": 10,
+      "palms": "toward thighs"
+    },
+    "male": "The source rig is posed like the game bases (build_base_characters.natural_pose): Noa's body, trousers and shirt match the game base assets/characters-base/boy-medium.glb vertex for vertex.",
+    "female": "Mila's torso is rebuilt with rebuild_torso from tools/blender/refit_female_base.py, the female refit of the live game catalogue: on the front torso it matches the female persona of assets/character-stylized/catalogue.glb to 0.00 mm. Her shirt uses the same garment field on a lighter subdivision (1.6 cm instead of 1 cm).",
+    "verifiedAgainst": {
+      "assets/characters-base/boy-medium.glb": "3d025eb3aec0d2612b0d2484ecf6d24d6edd0342b824a362b28183dec03c02ba",
+      "assets/character-stylized/catalogue.glb": "14383ccb4f4df00c477a858555fb6f8237a319f613d36df85a9e7632251a55e2"
+    }
   },
   "files": {
     "model": "wardrobe.glb",
     "editableScene": "wardrobe.blend",
-    "portraitSources": ["noa-portrait.png", "mila-portrait.png"],
-    "portraitWebAssets": ["noa-portrait.webp", "mila-portrait.webp"]
+    "portraitSources": [
+      "noa-portrait.png",
+      "mila-portrait.png"
+    ],
+    "portraitWebAssets": [
+      "noa-portrait.webp",
+      "mila-portrait.webp"
+    ]
   },
-  "portraitProvenance": "Actual Blender Cycles renders of each default character in the essential outfit, not diffusion images. 1100x1400, transparent background, soft daylight area lights. WebP files are derived from these PNGs.",
+  "portraitProvenance": "Actual Blender Cycles renders of each default character in the essential outfit and the game pose, not diffusion images. 1100x1400, transparent background, soft daylight area lights. WebP files are saved by Blender from the same renders.",
   "textureProvenance": "Source game albedos from the credited archives, adjusted locally for brightness and new iris/brow/hair-root palettes by prepare_link_textures.py. No generated concept image is used in the final 3D wardrobe.",
-  "scripts": ["tools/blender/prepare_link_textures.py", "tools/blender/neutral_link.py", "tools/blender/wardrobe.py"],
-  "webExport": "Evaluated meshes baked into a relaxed pose. The source rig is retained in the Blender scene; web GLBs and exported looks are static. wardrobe_slot and wardrobe_variant extras drive actual geometry visibility."
+  "scripts": [
+    "tools/blender/prepare_link_textures.py",
+    "tools/blender/neutral_link.py",
+    "tools/blender/refit_female_base.py",
+    "tools/blender/wardrobe.py"
+  ],
+  "webExport": "One glTF scene of evaluated meshes in the game pose. The source rig is retained in the Blender scene; web GLBs and exported looks are static. wardrobe_slot and wardrobe_variant extras ('|' separates several variants), wardrobe_persona and wardrobe_outfit drive actual geometry visibility; wardrobe_outfit_tints recolours each body's single shirt per outfit.",
+  "build": {
+    "script": "tools/blender/wardrobe.py",
+    "blender": "5.3.0",
+    "sourceScene": {
+      "file": "assets/wardrobe/wardrobe.blend (before this build)",
+      "sha256": "0831913e0e403eecdc9bd25b9425933e728d119fc132c9958ea210cdbb0e2cae"
+    },
+    "femaleTorsoRefit": {
+      "file": "tools/blender/refit_female_base.py",
+      "sha256": "08e09e9001534f8f99b8dfdf7a1dd0bb52b573eeb066d095556ad6172f9d2096"
+    },
+    "model": {
+      "file": "wardrobe.glb",
+      "bytes": 5358944,
+      "sha256": "ae6a9060fd20ae736f45a9f5d6c22239c28976b1a7a03299ef5722548f8cce66"
+    },
+    "scene": {
+      "file": "wardrobe.blend",
+      "bytes": 6531026,
+      "sha256": "4514ff87f49c706a3073f6f2bcb7866be35a39707bb749bec6bd952ede8d2b94"
+    }
+  }
 }

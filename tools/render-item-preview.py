@@ -1,11 +1,12 @@
 """Render one item-only shop thumbnail from the deployed stylized catalogue.
 
 Mirrors tools/render-equipment-previews.py (same camera framing, Cycles samples,
-AgX view transform) so a single changed item keeps the shipped thumbnail style
-without rewriting the whole preview set.
+AgX view transform) so a single changed or added item keeps the shipped
+thumbnail style without rewriting the whole preview set.
 
 blender -b assets/character-stylized/catalogue.blend --python tools/render-item-preview.py -- curly
 blender -b assets/character-stylized/catalogue.blend --python tools/render-item-preview.py -- bun male back
+blender -b assets/items-3d/catalogue.blend --python tools/render-item-preview.py -- santa-hat
 
 The optional third argument `back` turns the camera to the back three-quarter
 view, for cuts whose signature (the Bun's chignon) sits behind the head.
@@ -36,10 +37,11 @@ scene.view_settings.look = 'AgX - Medium High Contrast'
 camera.data.type = 'ORTHO'
 meshes = [obj for obj in scene.objects if obj.type == 'MESH' and obj.get('shop_slot')]
 
-piece = [obj for obj in meshes if obj.get('shop_slot') == 'hair' and obj.get('shop_id') == ITEM
-         and obj.get('fit_persona') == PERSONA and obj.get('hat_fit', 'open') == 'open']
+piece = [obj for obj in meshes if obj.get('shop_id') == ITEM and obj.get('shop_slot') not in ('core', 'persona')
+         and obj.get('fit_persona') == PERSONA and obj.get('hat_fit', 'open') == 'open'
+         and obj.get('arm_pose') in (None, 'straight') and obj.get('back_fit', 'close') == 'close']
 if not piece:
-    raise ValueError(f'no meshes for hair {ITEM} on {PERSONA}')
+    raise ValueError(f'no meshes for {ITEM} on {PERSONA}')
 for obj in meshes:
     visible = obj in piece
     obj.hide_render = not visible

@@ -1,4 +1,4 @@
-"""Human ears for the delivered characters, and the sites of pierced-ear jewellery.
+"""Human ears for the delivered characters.
 
 The delivered Noa and Mila heads carry pointed elf ears. Each ear is a set of
 loose shells (outer face, back face, lower rim and a small tragus flap) that
@@ -197,56 +197,3 @@ def skull_x(tree, side, y, z, fallback=.086):
     hit = tree.ray_cast(Vector((side * .30, y, z)), Vector((-side, 0, 0)), .4)
     return abs(hit[0].x) if hit[0] is not None else fallback
 
-
-def _side_view_unit(dy, dz):
-    length = math.hypot(dy, dz) or 1.0
-    return Vector((0, dy / length, dz / length))
-
-
-def jewellery_layout(outer, side):
-    """Piercings of one humanized ear, from its outer shell.
-
-    `outer` is a list of (position, normal) pairs in world space, normals
-    pointing away from the head. Returns jewellery descriptions:
-    {'kind': 'hoop' | 'stud', 'center', 'u', 'v', 'radius', 'wire', 'finish'}.
-    A hoop is the circle center + radius*(cos t*u + sin t*v); it passes through
-    the pierced point and its plane contains the piercing direction, so the
-    wire goes through the ear. The two ears are deliberately asymmetric.
-    """
-    points = [p for p, _n in outer]
-    cy = sum(p.y for p in points) / len(points)
-    cz = sum(p.z for p in points) / len(points)
-
-    def site(direction_deg, inset):
-        """Point `inset` metres inside the rim, towards the ear centre."""
-        d = (math.cos(math.radians(direction_deg)), math.sin(math.radians(direction_deg)))
-        rim, normal = max(outer, key=lambda pn: (pn[0].y - cy) * d[0] + (pn[0].z - cz) * d[1])
-        inward = _side_view_unit(cy - rim.y, cz - rim.z)
-        target = rim + inward * inset
-        # Sit on the ear surface nearest to the inset point.
-        surface, surface_normal = min(outer, key=lambda pn: (pn[0] - target).length)
-        point = Vector((surface.x, target.y, target.z))
-        normal = (normal + surface_normal).normalized()
-        return point, normal, -inward
-
-    def hoop(point, normal, outward, radius, wire, finish):
-        out = (outward - normal * outward.dot(normal)).normalized()
-        return {'kind': 'hoop', 'center': point + out * radius, 'u': -out, 'v': normal,
-                'radius': radius, 'wire': wire, 'finish': finish}
-
-    def stud(point, normal, radius, finish):
-        return {'kind': 'stud', 'center': point + normal * radius * .45, 'u': normal, 'v': normal,
-                'radius': radius, 'wire': radius, 'finish': finish}
-
-    # Directions in the side view, degrees from +Y (the back of the head) to +Z.
-    lobe, lobe_n, lobe_out = site(-100, .0042)
-    items = [hoop(lobe, lobe_n, lobe_out, .0056, .00100, 'gold')]
-    if side > 0:
-        second, second_n, _ = site(-58, .0050)
-        helix, helix_n, helix_out = site(38, .0028)
-        items += [stud(second, second_n, .0018, 'gold'),
-                  hoop(helix, helix_n, helix_out, .0040, .00085, 'gold')]
-    else:
-        upper, upper_n, _ = site(62, .0045)
-        items.append(stud(upper, upper_n, .0020, 'gem'))
-    return items

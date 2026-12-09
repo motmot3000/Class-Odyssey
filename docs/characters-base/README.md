@@ -35,15 +35,35 @@ du personnage. Le contrat d’items est dans `POSE-CONTRACT.md`.
 
 ```sh
 uv run --with pillow python tools/blender/prepare_base_textures.py
-blender --background assets/wardrobe/wardrobe.blend --python-exit-code 1 --python tools/blender/build_base_characters.py
+git show 15f1693:assets/wardrobe/wardrobe.blend > /tmp/wardrobe-source.blend
+blender --background /tmp/wardrobe-source.blend --python-exit-code 1 --python tools/blender/build_base_characters.py
 uv run --with pillow python tools/blender/finalize_base_characters.py
 npm run build:characters
 npm test
 ```
 
+La source est la scène d’origine du vestiaire (sha256 `0831913e…`, commit
+`15f1693`) : `assets/wardrobe/wardrobe.blend` est désormais le vestiaire
+reconstruit (pose du jeu, corps de Mila), et le script refuse toute autre scène.
+
 Pour un contrôle ciblé, `BASE_OUTPUT` et `BASE_TONES=medium` permettent au script
 Blender d’écrire un aperçu dans un dossier séparé. Les GLB stabilisés ne doivent
 pas être remplacés pendant le retargeting de `items/update`.
+
+L’export n’écrit que la scène active (`use_active_scene`) : chaque GLB contient
+une seule scène glTF, dont les nœuds sont exactement les maillages de la
+collection `Base • boy` (14) ou `Base • girl` (17) de `base-characters.blend`.
+Les exports antérieurs embarquaient en plus la base de l’autre personnage, le
+« Petit aventurier » et le cube de démarrage dans des scènes jamais affichées ;
+elles ont été retirées le 2026-12-07 avec `python3 tools/prune-glb-scenes.py`,
+qui garde à l’octet près les nœuds, maillages, matériaux, images et accessors
+de la scène par défaut (environ 5,3–6,3 Mo → 1,2–1,3 Mo par fichier).
+
+`boy-medium.glb`, `girl-medium.glb` et `manifest.json` sont aussi les entrées du
+catalogue d’équipement (`tools/build-items-3d.py`) et le lien « Base de référence »
+de l’atelier : leurs SHA-256 sont épinglés dans
+`assets/items-3d/sources/provenance.json`. Après une nouvelle livraison validée,
+mettre ces empreintes à jour, puis reconstruire le catalogue.
 
 ## Validation
 

@@ -2,8 +2,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
+// The studio lighting is baked on the GPU and dies with a lost context: bake it again on restore.
+function bakeEnvironment(renderer) {
+  const room = new RoomEnvironment();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const target = pmrem.fromScene(room, .04);
+  room.dispose();
+  pmrem.dispose();
+  return target;
+}
+
 // Loaded only when a portrait is opened: the comparison stays inexpensive.
-export async function createViewer(container, { onProgress, onError, modelURL = '/assets/character-lab/ranger.glb', label = 'du rôdeur', studio = 'night' }) {
+export async function createViewer(container, { onProgress, onError, onRestore, modelURL = '/assets/character-lab/ranger.glb', label = 'du rôdeur', studio = 'night' }) {
   const daylight = studio === 'daylight';
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
@@ -13,13 +23,9 @@ export async function createViewer(container, { onProgress, onError, modelURL = 
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  const environment = new RoomEnvironment();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromScene(environment, .04);
+  let env = bakeEnvironment(renderer);
   scene.environment = env.texture;
   scene.environmentIntensity = daylight ? .75 : .5;
-  environment.dispose();
-  pmrem.dispose();
   const camera = new THREE.PerspectiveCamera(30, 1, .01, 30);
   const rig = new THREE.Group();
   scene.add(rig);
@@ -127,13 +133,45 @@ export async function createViewer(container, { onProgress, onError, modelURL = 
   }
   const observer = new ResizeObserver(resize);
   observer.observe(container);
+  let disposed = false;
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault();
+    if (disposed) return;
     setVisible(false);
     container.querySelector('.viewer-fallback').hidden = false;
     onError('Le contexte 3D a été interrompu. Rechargez la page pour le rétablir.');
   });
+  // A lost context is usually restorable: keep the viewer instead of a dead canvas.
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    if (disposed) return;
+    env = bakeEnvironment(renderer);
+    scene.environment = env.texture;
+    container.querySelector('.viewer-fallback').hidden = true;
+    setVisible(true);
+    onRestore?.();
+  });
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    visible = false;
+    observer.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+    const textures = new Set();
+    scene.traverse(object => {
+      if (object.isLight) object.dispose();
+      object.geometry?.dispose();
+      for (const material of [].concat(object.material || [])) {
+        for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+        material.dispose();
+      }
+    });
+    textures.forEach(texture => texture.dispose());
+    env.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer.domElement.remove();
+  }
   setAngle('quarter');
   resize();
-  return { setAngle, setRotation, setVisible, triangles: Math.round(triangles) };
+  return { setAngle, setRotation, setVisible, dispose, triangles: Math.round(triangles) };
 }

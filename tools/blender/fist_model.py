@@ -327,6 +327,9 @@ def split_hand(skin, frame, texel):
     for material in skin.data.materials:
         data.materials.append(material)
     hand_bm.to_mesh(data); hand_bm.free()
+    if 'Color' in data.color_attributes:
+        data.color_attributes.active_color_name = 'Color'
+        data.color_attributes.default_color_name = 'Color'
     obj = bpy.data.objects.new(skin.name + ' open hand', data)
     obj.matrix_world = world
     for collection in skin.users_collection:

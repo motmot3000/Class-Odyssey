@@ -20,7 +20,7 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
 
 TAU = math.tau
 
@@ -33,8 +33,8 @@ MATERIALS = {
     'steel-dark': ('Blued band steel', '#5C6770', .36, .9, 0),
     'leather': ('Oiled chestnut leather', '#6A4A33', .72, 0, 0),
     'leather-dark': ('Dark saddle leather', '#3F2C20', .66, 0, 0),
-    'lens-teal': ('Teal goggle glass', '#2B7C84', .05, .35, 0),
-    'lens-smoke': ('Smoked sunglass lens', '#141920', .04, .55, 0),
+    'lens-teal': ('Teal goggle glass', '#246B70', .05, .4, 0),
+    'lens-smoke': ('Smoked sunglass lens', '#18272A', .04, .65, 0),
     'acetate': ('Gloss black acetate', '#121317', .18, 0, 0),
     'felt-black': ('Black silk plush', '#1C1F26', .52, 0, 0),
     'silk-burgundy': ('Burgundy grosgrain', '#7E2331', .5, 0, 0),
@@ -49,6 +49,15 @@ MATERIALS = {
     'pearl': ('Pearl', '#F1EBDD', .28, .05, 0),
     'horn': ('Polished ivory horn', '#E6DDC5', .46, 0, 0),
     'horn-tip': ('Dark horn tip', '#5E4A36', .42, 0, 0),
+    'velvet-red': ('Santa red velvet', '#A9202B', .82, 0, 0),
+    'fur-white': ('Snowy plush fur', '#F3EFE6', .96, 0, 0),
+    'holly': ('Holly leaf green', '#2E6B3F', .5, 0, 0),
+    'berry': ('Holly berry red', '#C8202D', .28, 0, 0),
+    'patch-black': ('Oiled black eyepatch leather', '#141518', .42, 0, 0),
+    'thread-tan': ('Waxed tan stitching', '#B58D57', .7, 0, 0),
+    'straw': ('Sun-baked golden straw', '#E6B44E', .7, 0, 0),
+    'straw-weave': ('Braided dark straw trim', '#C08B38', .76, 0, 0),
+    'ribbon-red': ('Crimson straw hat band', '#B0101A', .58, 0, 0),
 }
 
 
@@ -83,12 +92,15 @@ def link(name, bm, smooth=True):
     return ob
 
 
-def grid(name, rows, closed_u=True, closed_v=False, cap_start=False, cap_end=False, smooth=True):
+def grid(name, rows, closed_u=True, closed_v=False, cap_start=False, cap_end=False, smooth=True, uv=None):
     """Quad grid from rows of points: u runs along a row, v from row to row.
 
-    With u counter-clockwise seen from +v, faces point outward.
+    With u counter-clockwise seen from +v, faces point outward. `uv(i, j)`
+    gives the texture coordinate of point i of row j (i reaches len(row) on
+    the closing seam).
     """
     bm = bmesh.new()
+    layer = bm.loops.layers.uv.new('UVMap') if uv else None
     verts = [[bm.verts.new(p) for p in row] for row in rows]
     nu, nv = len(rows[0]), len(rows)
     for j in range(nv - 1 + (1 if closed_v else 0)):
@@ -96,9 +108,12 @@ def grid(name, rows, closed_u=True, closed_v=False, cap_start=False, cap_end=Fal
         for i in range(nu - (0 if closed_u else 1)):
             k = (i + 1) % nu
             try:
-                bm.faces.new((a[i], a[k], b[k], b[i]))
+                face = bm.faces.new((a[i], a[k], b[k], b[i]))
             except ValueError:
-                pass
+                continue
+            if layer:
+                for loop, (ii, jj) in zip(face.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
+                    loop[layer].uv = uv(ii, jj)
     if cap_start:
         bm.faces.new(list(reversed(verts[0])))
     if cap_end:
@@ -108,11 +123,16 @@ def grid(name, rows, closed_u=True, closed_v=False, cap_start=False, cap_end=Fal
     return link(name, bm, smooth)
 
 
-def surface(name, S, nu, nv, closed_u=True, cap_end=False, smooth=True):
-    """Mesh of a parametric surface S(u, v), u, v in [0, 1]."""
+def surface(name, S, nu, nv, closed_u=True, cap_end=False, smooth=True, uv=None):
+    """Mesh of a parametric surface S(u, v), u, v in [0, 1]; `uv(u, v)` maps
+    the parameters to texture coordinates."""
     us = [i / nu for i in range(nu)] if closed_u else [i / (nu - 1) for i in range(nu)]
     rows = [[S(u, j / (nv - 1)) for u in us] for j in range(nv)]
-    return grid(name, rows, closed_u, cap_end=cap_end, smooth=smooth)
+    texture = None
+    if uv:
+        def texture(i, j):
+            return uv(i / nu if closed_u else i / (nu - 1), j / (nv - 1))
+    return grid(name, rows, closed_u, cap_end=cap_end, smooth=smooth, uv=texture)
 
 
 def normal_at(S, u, v, e=1e-3):
@@ -309,128 +329,219 @@ def skull_point(angle, z, offset=0.0):
 
 # ---------------------------------------------------------------- eyewear
 
+def facing(ob, direction):
+    """Flip an open surface whose faces turn away from `direction`."""
+    me = ob.data
+    total = Vector()
+    for poly in me.polygons:
+        total += poly.normal * poly.area
+    if total.dot(Vector(direction)) < 0:
+        me.flip_normals()
+    return ob
+
+
+def stitches(it, name, path, part, mat, closed=True, length=.0032, gap=.0024, radius=.0006):
+    """Running stitch: short capsules laid along a path, one every length + gap."""
+    path = [Vector(p) for p in path]
+    pts = path + [path[0]] if closed else path
+    walked, total, marks = 0.0, 0.0, []
+    for a, b in zip(pts, pts[1:]):
+        seg = (b - a).length
+        while seg and total + seg >= walked:
+            t = (walked - total) / seg
+            marks.append((a.lerp(b, t), (b - a).normalized()))
+            walked += length + gap
+        total += seg
+    bm = bmesh.new()
+    section = [(math.cos(k * TAU / 6) * radius, math.sin(k * TAU / 6) * radius) for k in range(6)]
+    for point, tangent in marks:
+        side, upv, _n = frame_from(tangent)
+        rings = [[bm.verts.new(c + side * x + upv * y) for x, y in section] for c in (point, point + tangent * length)]
+        for k in range(6):
+            bm.faces.new((rings[0][k], rings[0][(k + 1) % 6], rings[1][(k + 1) % 6], rings[1][k]))
+        bm.faces.new(list(reversed(rings[0])))
+        bm.faces.new(rings[1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    it.add(link(name, bm), part, mat)
+
+
+GOGGLES_FORWARD = Vector((0, -.0045, 0))
+
+
 def goggles():
-    """Brass explorer goggles pushed up on the forehead (world space)."""
+    """Brass explorer goggles pushed up on the forehead (world space): rolled
+    leather cushions, brass cups with a knurled bezel and a domed lens, a
+    leather nose strap, and a stitched head strap closed by a side buckle."""
     it = Item('explorer-cap', 'world')
     cups = {}
+    length = .039
     for s in (1, -1):
-        axis = Vector((s * .26, -.95, .17)).normalized()
-        rear = Vector((s * .0435, -.1265, 1.655))
+        axis = Vector((s * .27, -.94, .19)).normalized()
+        # Rests on the fringe: every shipped cut passes behind the bezels.
+        rear = Vector((s * .0452, -.1262, 1.6552)) + GOGGLES_FORWARD
         side = axis.cross(Vector((0, 0, 1))).normalized()
         upv = axis.cross(side).normalized()
         cups[s] = (rear, axis, side, upv)
-        length = .033
 
-        def lathe(stations, n=40):
+        def lathe(stations, n=56):
             rows = []
             for t, r in stations:
                 c = rear + axis * (length * t)
                 rows.append([c + (side * math.cos(a) + upv * math.sin(a)) * r
                              for a in [i * TAU / n for i in range(n)]])
             return rows
-        # Leather cushion that presses on the brow, then the brass cup.
-        cushion = grid('leather goggle cushion', lathe([(-.05, .0182), (0, .0216), (.1, .0234), (.22, .0231),
-                                                        (.32, .021)]), cap_start=True)
+        # Rolled leather cushion pressing on the brow, then the brass cup.
+        cushion = grid('leather goggle cushion', lathe([(-.06, .0206), (-.01, .0246), (.07, .0270), (.17, .0271),
+                                                        (.25, .0258), (.31, .0236)]), cap_start=True)
         it.add(cushion, 'leather goggle cushions', 'leather-dark')
-        cup = grid('brass goggle cup', lathe([(.3, .0206), (.36, .0216), (.55, .021), (.6, .022), (.64, .021),
-                                              (.86, .0206), (.9, .0199)]))
+        cup = grid('brass goggle cup', lathe([(.27, .0240), (.32, .0254), (.44, .0249), (.50, .0259), (.55, .0249),
+                                              (.80, .0242), (.88, .0233)]))
         it.add(cup, 'brass goggle cups', 'brass')
-        # Rolled front bezel and its screws.
-        it.add(ring('goggle bezel', rear + axis * (length * .93), axis, .0198, .0032, 56, 12),
-               'brass goggle cups', 'brass')
-        screws = [rear + axis * (length * .98) + (side * math.cos(a) + upv * math.sin(a)) * .0198
-                  for a in [(k + .5) * TAU / 6 for k in range(6)]]
-        it.add(beads('bezel screw', screws, .0016, 8, 5), 'brass goggle cups', 'brass')
-        # Domed tinted lens seated inside the bezel.
+        # Knurled front bezel, its screws, and a fine ring engraved on the cup.
+        centre = rear + axis * (length * .9)
+        path = [centre + (side * math.cos(a) + upv * math.sin(a)) * .0228 for a in [i * TAU / 168 for i in range(168)]]
+        knurl = [(1 + .16 * math.cos(42 * TAU * i / 168),) * 2 for i in range(168)]
+        it.add(sweep('knurled bezel', path, circle(.0034, 10), knurl, closed=True,
+                     up=lambda p, t, i, c=centre: p - c), 'brass goggle cups', 'brass')
+        screws = [rear + axis * (length * .97) + (side * math.cos(a) + upv * math.sin(a)) * .0228
+                  for a in [(k + .5) * TAU / 8 for k in range(8)]]
+        it.add(beads('bezel screw', screws, .0013, 8, 5), 'brass goggle cups', 'brass')
+        it.add(ring('cup ridge', rear + axis * (length * .66), axis, .0244, .0009, 56, 8), 'brass goggle cups', 'brass')
+        # Vent slots on the outer flank of each cup.
+        for k in (-1, 0, 1):
+            a = (0 if s > 0 else math.pi) + k * .32
+            radial = side * math.cos(a) + upv * math.sin(a)
+            slot = [rear + axis * (length * t) + radial * .0252 for t in (.36, .42)]
+            it.add(sweep('cup vent', slot, rrect(.0018, .0034, .0008), up=lambda p, t, i, r=radial: r),
+                   'leather goggle cushions', 'leather-dark')
+        # Domed tinted lens seated in the bezel.
         lens_rows = []
-        for k in range(7):
-            q = k / 6
-            radius = .0182 * math.sin(q * math.pi / 2)
-            bulge = .0042 * math.cos(q * math.pi / 2)
-            c = rear + axis * (length * .9 + bulge)
+        for k in range(9):
+            q = k / 8
+            radius = .0206 * math.sin(q * math.pi / 2)
+            bulge = .0052 * math.cos(q * math.pi / 2)
+            c = rear + axis * (length * .86 + bulge)
             lens_rows.append([c + (side * math.cos(a) + upv * math.sin(a)) * radius
-                              for a in [i * TAU / 40 for i in range(40)]])
+                              for a in [i * TAU / 48 for i in range(48)]])
         lens = grid('goggle lens', list(reversed(lens_rows)))
         it.add(solid(lens, .0012), 'teal goggle lenses', 'lens-teal')
-        # Glint ring engraved on the cup.
-        it.add(ring('cup ridge', rear + axis * (length * .6), axis, .022, .0011, 48, 8), 'brass goggle cups', 'brass')
 
-    def cup_side(s, sign, t=.5):
+    def cup_side(s, sign, t=.5, r=.0262):
         rear, axis, side, upv = cups[s]
-        return rear + axis * (.033 * t) + side * (.022 * sign)
-    # Bridge: a curved brass bar with a leather sleeve.
-    bridge = spline([cup_side(1, -1, .55), Vector((0, -.1505, 1.667)), cup_side(-1, 1, .55)], 10)
-    it.add(sweep('goggle bridge bar', bridge, circle(.0022, 12)), 'brass goggle cups', 'brass')
-    sleeve = spline([Vector((.011, -.1493, 1.6675)), Vector((0, -.1505, 1.6678)), Vector((-.011, -.1493, 1.6675))], 6)
-    it.add(sweep('bridge leather sleeve', sleeve, rrect(.0068, .0095, .0025)), 'leather goggle strap', 'leather')
-    # Strap around the head: follows the skull just behind the cups and rises
-    # slightly towards the crown at the back.
-    arc = []
+        return rear + axis * (length * t) + side * (r * sign)
+    # Nose strap: a short leather band between the cups, leaving each just
+    # behind its bezel so that it too stays in front of a fringe.
+    bridge = Vector((0, -.1700, 1.6650))
+    nose = spline([cup_side(1, 1, .80, .018), bridge, cup_side(-1, -1, .80, .018)], 10)
+    it.add(sweep('nose strap', nose, rrect(.0024, .0068, .0010), up=(0, -1, .2)), 'leather goggle strap', 'leather')
+    it.add(sweep('nose strap slider', [bridge + Vector((.0045, -.0001, 0)), bridge + Vector((-.0045, -.0001, 0))],
+                 rrect(.0034, .0094, .0012), up=(0, -1, .2)), 'brass goggle cups', 'brass')
+    # Head strap: follows the skull just behind the cups, rising towards the crown.
     start, end = math.radians(-58), math.radians(238)
-    for k in range(49):
-        a = start + (end - start) * k / 48
-        back = max(0, math.sin(a))
-        z = 1.665 + .02 * back
-        arc.append(skull_point(a, z, .0042))
-    path = [cup_side(1, 1, .5)] + spline(arc[::4], 4)[1:-1] + [cup_side(-1, -1, .5)]
-    path = spline(path, 2)
-    strap = sweep('leather goggle strap', path, rrect(.0026, .0135, .0011), caps=True,
+
+    def strap_height(a):
+        return 1.666 + .02 * max(0, math.sin(a))
+    arc = [skull_point(start + (end - start) * k / 48, strap_height(start + (end - start) * k / 48), .0046)
+           for k in range(49)]
+    # Both ends start inside the cups: no stub between them for a fringe to cross.
+    path = spline([cup_side(1, 1, .5, .010)] + spline(arc[::4], 4)[1:-1] + [cup_side(-1, -1, .5, .010)], 2)
+    strap = sweep('leather goggle strap', path, rrect(.0030, .0168, .0012), caps=True,
                   up=lambda p, t, i: Vector((p.x, p.y + .012, 0)))
     it.add(strap, 'leather goggle strap', 'leather')
-    # Stitching along both edges of the visible front of the strap.
+    # Running stitch along both edges of the strap's visible front.
     for s in (1, -1):
         for edge in (1, -1):
             pts = []
-            for k in range(1, 8):
-                a = (math.radians(-58) + k * math.radians(9)) if s > 0 else (math.radians(238) - k * math.radians(9))
-                p = skull_point(a, 1.665 + .02 * max(0, math.sin(a)) + edge * .0048, .0058)
-                pts.append(p)
-            it.add(beads('strap stitch', pts, .0008, 6, 4), 'leather goggle strap', 'leather-dark')
-        # Brass rivet where the strap meets each cup.
-        it.add(beads('strap rivet', [cup_side(s, s, .5) + cups[s][2] * s * .0018], .0024, 10, 6),
-               'brass goggle cups', 'brass')
+            for k in range(15):
+                a = (start + math.radians(4 + 4.5 * k)) if s > 0 else (end - math.radians(4 + 4.5 * k))
+                pts.append(skull_point(a, strap_height(a) + edge * .0062, .0063))
+            stitches(it, 'strap stitch', pts, 'leather goggle strap', 'leather-dark', closed=False, length=.0028,
+                     gap=.0022, radius=.0005)
+        # Brass rivets where the strap meets each cup.
+        it.add(beads('strap rivet', [cup_side(s, s, .5) + cups[s][2] * s * .0022 + cups[s][3] * dz for dz in (.004, -.004)],
+                     .0019, 10, 6), 'brass goggle cups', 'brass')
+    # Side buckle on the wearer's left, just behind the cup.
+    a = math.radians(-37)
+    centre = skull_point(a, strap_height(a), .0080)
+    out = Vector((math.cos(a), math.sin(a), 0))
+    along = Vector((0, 0, 1)).cross(out).normalized()
+    upv = Vector((0, 0, 1))
+    w, h = .0105, .0118
+    frame_path = [centre + along * (w * math.copysign(min(1, abs(math.cos(t)) * 1.25), math.cos(t)))
+                  + upv * (h * math.copysign(min(1, abs(math.sin(t)) * 1.25), math.sin(t)))
+                  for t in [k * TAU / 40 for k in range(40)]]
+    it.add(sweep('buckle frame', frame_path, circle(.0013, 8), closed=True, up=lambda p, t, i: out),
+           'brass goggle cups', 'brass')
+    it.add(sweep('buckle prong', [centre - along * w * .8, centre + along * w * .35 + out * .0012],
+                 circle(.0009, 6), up=lambda p, t, i: out), 'brass goggle cups', 'brass')
+    keeper = centre + along * (w + .0062) - out * .0006
+    it.add(sweep('strap keeper', [keeper - along * .0028, keeper + along * .0028], rrect(.0034, .0205, .0012),
+                 up=lambda p, t, i: out), 'leather goggle strap', 'leather-dark')
     return it
 
 
 def _shades_wrap(x, z):
-    """Front surface of the sunglasses: wrapped and slightly tilted."""
-    return -.1595 + 1.75 * x * x + .08 * (1.5945 - z)
+    """Front surface of the sunglasses: wrapped round the face and slightly
+    tilted, the lenses about 4 mm in front of the eyes and lashes (front at
+    y=-.1387 on both heroes)."""
+    return -.1478 + 2.4 * x * x + .08 * (1.5945 - z)
 
 
-def _shades_outline(s, theta):
-    """Lens outline, side s (+1 left of the wearer, +x), angle theta."""
-    cx, cz, A, B, n = s * .0495, 1.5945, .0285, .0212, 3.4
-    c, si = math.cos(theta), math.sin(theta)
-    x = A * math.copysign(abs(c) ** (2 / n), c)
-    z = B * math.copysign(abs(si) ** (2 / n), si)
-    outer = max(0.0, x / A * s)  # 0 at the nose, 1 at the temple
-    if z > 0:
-        z += .0024 * outer * (z / B)          # up-swept outer top corner
-    else:
-        x *= 1 - .09 * (1 - outer) * (-z / B)  # softer inner bottom corner
-        z *= 1 - .08 * outer
-    return Vector((cx + x, 0, cz + z))
+def rounded_outline(corners, radii, n):
+    """Closed 2D outline through rounded corners (given counter-clockwise),
+    resampled to n evenly spaced points."""
+    dense = []
+    count = len(corners)
+    for i in range(count):
+        p0, p1, p2 = (Vector(corners[(i + k) % count]) for k in (-1, 0, 1))
+        a, b = (p0 - p1).normalized(), (p2 - p1).normalized()
+        angle = math.acos(max(-1.0, min(1.0, a.dot(b))))
+        centre = p1 + (a + b).normalized() * (radii[i] / math.sin(angle / 2))
+        start = p1 + a * (radii[i] / math.tan(angle / 2)) - centre
+        end = p1 + b * (radii[i] / math.tan(angle / 2)) - centre
+        a0, a1 = math.atan2(start.y, start.x), math.atan2(end.y, end.x)
+        turn = (a1 - a0 + math.pi) % TAU - math.pi
+        dense += [centre + Vector((math.cos(a0 + turn * k / 12), math.sin(a0 + turn * k / 12))) * radii[i]
+                  for k in range(13)]
+    lengths = [0.0]
+    for p, q in zip(dense, dense[1:] + dense[:1]):
+        lengths.append(lengths[-1] + (q - p).length)
+    out, j = [], 0
+    for k in range(n):
+        target = lengths[-1] * k / n
+        while lengths[j + 1] < target:
+            j += 1
+        t = (target - lengths[j]) / max(1e-9, lengths[j + 1] - lengths[j])
+        out.append(dense[j].lerp(dense[(j + 1) % len(dense)], t))
+    return out
+
+
+# Wayfarer lens of the wearer's left eye, around its centre (x out, z up):
+# outer-bottom, outer-top, inner-top, inner-bottom corners and their radii.
+# Broad brow line, sharp up-swept outer corner, narrower rounded base.
+_WAYFARER = ([(.0212, -.0204), (.0300, .0232), (-.0288, .0198), (-.0250, -.0188)], [.0150, .0070, .0085, .0135])
+
+
+def _shades_outline(s, n):
+    """Lens outline points of side s (+1 left of the wearer, +x), y unset."""
+    centre = Vector((s * .0505, 0, 1.5945))
+    return [centre + Vector((s * p.x, 0, p.y)) for p in rounded_outline(*_WAYFARER, n)]
 
 
 def sunglasses():
-    """Wayfarer-style sunglasses in gloss black acetate (world space)."""
+    """Wayfarer sunglasses in gloss black acetate (world space): a brow bar
+    over softened trapezoid lenses, a slim keyhole bridge, smoke lenses and
+    silver pins, wrapped close round the face."""
     it = Item('sunglasses', 'world')
-    n = 72
+    n = 96
     for s in (1, -1):
-        outline = []
-        for k in range(n):
-            theta = k * TAU / n if s > 0 else math.pi - k * TAU / n
-            p = _shades_outline(s, theta)
-            p.y = _shades_wrap(p.x, p.z)
-            outline.append(p)
-        center = Vector((s * .0495, 0, 1.5945))
-        center.y = _shades_wrap(center.x, center.z)
-        # Rim: heavier brow line, finer lower rim.
-        scales = []
+        outline = _shades_outline(s, n)
         for p in outline:
-            top = max(0.0, (p.z - 1.5945) / .0212)
-            scales.append((1, .0045 + .0028 * top))
-        rim_profile = [(x, y) for x, y in rrect(1, 1, .3, 2)]
+            p.y = _shades_wrap(p.x, p.z)
+        center = Vector((s * .0505, 0, 1.5945))
+        center.y = _shades_wrap(center.x, center.z)
+        # Rim: a heavy brow bar thinning to a fine lower rim.
+        rim_profile = rrect(1, 1, .34, 3)
         rows = []
         for i, p in enumerate(outline):
             a, b = outline[i - 1], outline[(i + 1) % n]
@@ -439,49 +550,200 @@ def sunglasses():
             N = t.cross(fwd).normalized()
             if N.dot(Vector((p.x - center.x, 0, p.z - center.z))) < 0:
                 N = -N
-            depth, width = .0056, scales[i][1]
-            rows.append([p + N * (width * (x + .5) - .0012) + fwd * (depth * y + .0006) for x, y in rim_profile])
-        rim = grid('acetate lens rim', rows, True, True)
-        it.add(rim, 'gloss black frame', 'acetate')
-        # Smoked lens, slightly domed, sitting inside the rim.
+            top = max(0.0, (p.z - 1.5945) / .0226)
+            width, depth = .0036 + .0046 * top ** 1.4, .0062
+            rows.append([p + N * (width * (x + .5) - .0013) + fwd * (depth * y + .0008) for x, y in rim_profile])
+        it.add(grid('acetate lens rim', rows, True, True), 'gloss black frame', 'acetate')
+        # Smoke lens, slightly domed, seated inside the rim.
         lens_rows = []
-        for k in range(8):
-            q = k / 7
+        for k in range(9):
+            q = k / 8
             row = []
             for p in outline:
                 x = center.x + (p.x - center.x) * q
                 z = center.z + (p.z - center.z) * q
-                row.append(Vector((x, _shades_wrap(x, z) - .0012 * (1 - q * q), z)))
+                row.append(Vector((x, _shades_wrap(x, z) - .0013 * (1 - q * q), z)))
             lens_rows.append(row)
-        lens = grid('smoked lens', lens_rows, True)
-        it.add(solid(lens, .0014), 'smoked lenses', 'lens-smoke')
-        # Hinge block, front rivets and temple arm.
-        hinge_x = s * .0835
-        hinge = Vector((hinge_x, _shades_wrap(hinge_x, 1.608) + .0032, 1.6075))
-        block = sweep('temple hinge', [hinge + Vector((0, -.0035, 0)), hinge + Vector((0, .006, 0))],
-                      rrect(.0058, .0098, .0018), up=(1, 0, 0), smooth=True)
-        it.add(block, 'gloss black frame', 'acetate')
+        it.add(solid(grid('smoked lens', lens_rows, True), .0014), 'smoked lenses', 'lens-smoke')
+        # Hinge block, the two silver pins on the front, and the temple arm.
+        hinge_x = s * .0874
+        hinge = Vector((hinge_x, _shades_wrap(hinge_x, 1.6115) + .0034, 1.6115))
+        it.add(sweep('temple hinge', [hinge + Vector((0, -.0038, 0)), hinge + Vector((0, .0068, 0))],
+                     rrect(.0064, .0112, .0022), up=(1, 0, 0)), 'gloss black frame', 'acetate')
         for dz in (.0028, -.0028):
-            x = s * .0795
-            it.add(beads('frame rivet', [Vector((x, _shades_wrap(x, 1.609 + dz) - .0036, 1.609 + dz))], .0011, 8, 5),
-                   'gold frame rivets', 'gold')
-        arm = spline([hinge + Vector((0, .005, 0)), (s * .0955, -.12, 1.6065), (s * .1045, -.08, 1.6045),
-                      (s * .1095, -.04, 1.6010), (s * .1128, -.012, 1.5985), (s * .1122, .010, 1.5945),
-                      (s * .1085, .025, 1.5810), (s * .1035, .032, 1.5665)], 6)
+            x = s * .0852
+            it.add(beads('frame pin', [Vector((x, _shades_wrap(x, 1.6125 + dz) - .0047, 1.6125 + dz))], .0011, 8, 5),
+                   'silver pins', 'steel')
+        arm = spline([hinge + Vector((0, .0055, 0)), (s * .0966, -.12, 1.6095), (s * .1050, -.08, 1.6065),
+                      (s * .1100, -.04, 1.6020), (s * .1130, -.012, 1.5992), (s * .1124, .010, 1.5950),
+                      (s * .1088, .025, 1.5815), (s * .1038, .032, 1.5668)], 6)
         count = len(arm)
-        arm_scales = [(1, 1 - .38 * min(1, i / (count * .55))) for i in range(count)]
-        it.add(sweep('temple arm', arm, rrect(.0032, .0064, .0012), arm_scales, up=(s, 0, 0)),
+        arm_scales = [(1, 1 - .42 * min(1, i / (count * .55))) for i in range(count)]
+        it.add(sweep('temple arm', arm, rrect(.0036, .0090, .0014), arm_scales, up=(s, 0, 0)),
                'gloss black frame', 'acetate')
-    # Keyhole bridge joining the two rims above the nose.
-    bridge = spline([(.0195, _shades_wrap(.0195, 1.606) - .003, 1.6065), (0, -.1628, 1.6102),
-                     (-.0195, _shades_wrap(.0195, 1.606) - .003, 1.6065)], 10)
-    it.add(sweep('keyhole bridge', bridge, rrect(.0048, .0056, .0018), up=(0, -1, 0)), 'gloss black frame', 'acetate')
+        # Long silver pin inlaid along the outer face of the arm.
+        inlay = [Vector((s * .0938, -.1298 + k * .008, 1.6104 - .0002 * k)) for k in range(3)]
+        it.add(sweep('arm pin', inlay, rrect(.0010, .0021, .0004), up=(s, 0, 0)), 'silver pins', 'steel')
+    # Keyhole bridge: the brow line carries straight across the nose, over a
+    # small arch.
+    keyhole = [(.0228, 1.6122), (.0228, 1.6214), (-.0228, 1.6214), (-.0228, 1.6122)]
+    keyhole += [(-.0228 + .0456 * k / 10, 1.6122 + .0030 * math.sin(math.pi * k / 10) ** .7) for k in range(1, 10)]
+    it.add(bevel(plate('keyhole bridge', keyhole, lambda x, z: (Vector((x, _shades_wrap(x, z) + .0029, z)), Vector((0, -1, 0))),
+                       .0062, smooth=True), .0014, 2), 'gloss black frame', 'acetate')
+    return it
+
+
+# Noa's face in front of the right eye (eyes included): y of the surface on a
+# 1 cm grid, x from -.10 to 0 (columns), z from 1.66 down to 1.55 (rows).
+_FACE_X = [-.10 + .01 * i for i in range(11)]
+_FACE_Z = [1.660, 1.645, 1.630, 1.620, 1.610, 1.600, 1.590, 1.580, 1.570, 1.560, 1.550]
+_FACE_Y = [
+    [-.046, -.077, -.096, -.107, -.115, -.123, -.127, -.131, -.134, -.136, -.137],
+    [-.050, -.082, -.099, -.111, -.121, -.127, -.130, -.134, -.136, -.138, -.139],
+    [-.049, -.082, -.103, -.116, -.124, -.129, -.132, -.135, -.138, -.140, -.140],
+    [-.047, -.084, -.106, -.117, -.125, -.131, -.134, -.136, -.139, -.140, -.141],
+    [-.046, -.084, -.104, -.114, -.120, -.126, -.132, -.137, -.140, -.141, -.142],
+    [-.039, -.083, -.103, -.113, -.118, -.121, -.127, -.131, -.137, -.141, -.142],
+    [-.040, -.078, -.099, -.107, -.114, -.120, -.122, -.129, -.131, -.139, -.141],
+    [-.044, -.079, -.097, -.105, -.113, -.119, -.121, -.121, -.125, -.135, -.140],
+    [-.039, -.080, -.097, -.107, -.114, -.119, -.121, -.123, -.127, -.137, -.146],
+    [-.028, -.083, -.100, -.110, -.116, -.120, -.124, -.127, -.132, -.144, -.154],
+    [-.032, -.077, -.100, -.112, -.119, -.123, -.126, -.130, -.136, -.150, -.164],
+]
+
+
+def face_y(x, z):
+    """Bilinear sample of _FACE_Y."""
+    step = (_FACE_Z[0] - _FACE_Z[-1]) / (len(_FACE_Z) - 1)
+    fx = min(max((x - _FACE_X[0]) / .01, 0), len(_FACE_X) - 1.0001)
+    fz = min(max((_FACE_Z[0] - z) / step, 0), len(_FACE_Z) - 1.0001)
+    i, j = int(fx), int(fz)
+    tx, tz = fx - i, fz - j
+    top = _FACE_Y[j][i] * (1 - tx) + _FACE_Y[j][i + 1] * tx
+    bottom = _FACE_Y[j + 1][i] * (1 - tx) + _FACE_Y[j + 1][i + 1] * tx
+    return top * (1 - tz) + bottom * tz
+
+
+def _patch_outline(theta):
+    """Eyepatch outline offsets: a rounded shield, broad under the brow and
+    narrowing to a soft point over the cheek."""
+    A, B, n = .0335, .0282, 2.6
+    c, si = math.cos(theta), math.sin(theta)
+    x = A * math.copysign(abs(c) ** (2 / n), c)
+    z = B * math.copysign(abs(si) ** (2 / n), si)
+    if z < 0:
+        x *= 1 - .22 * (-z / B) ** 1.6
+        z *= 1 + .05 * (-z / B)
+    return x, z
+
+
+def pirate_eyepatch():
+    """Moulded black leather eyepatch over the right eye (world space): its rim
+    follows the brow, nose and cheek, a tan running stitch frames it, and a
+    narrow strap through two brass rings runs across the forehead and around
+    the head."""
+    it = Item('pirate-eyepatch', 'world')
+    cx, cz = -.0490, 1.5965   # wearer's right eye (-x)
+    n = 72
+    rim = []
+    for k in range(n):
+        dx, dz = _patch_outline(math.pi - k * TAU / n)
+        x, z = cx + dx, cz + dz
+        rim.append(Vector((x, face_y(x, z) - .0026, z)))
+    # Least-squares plane of the rim, y = a + b x + c z: the cup is that plane
+    # bulged forward, bent onto the rim only near the edge, so the dome stays
+    # smooth at its centre.
+    m = [[0.0] * 3 for _ in range(3)]
+    rhs = [0.0] * 3
+    for p in rim:
+        row = (1.0, p.x, p.z)
+        for i in range(3):
+            rhs[i] += row[i] * p.y
+            for j in range(3):
+                m[i][j] += row[i] * row[j]
+    plane = Matrix(m).inverted() @ Vector(rhs)
+
+    def cup_point(q, i, lift=0.0):
+        x = cx + (rim[i].x - cx) * q
+        z = cz + (rim[i].z - cz) * q
+        flat = plane[0] + plane[1] * x + plane[2] * z
+        rim_flat = plane[0] + plane[1] * rim[i].x + plane[2] * rim[i].z
+        y = flat + (rim[i].y - rim_flat) * q * q - .0135 * (1 - q * q) ** .85 - lift
+        return Vector((x, y, z))
+    rows = [[cup_point(k / 12, i) for i in range(n)] for k in range(13)]
+    cup = facing(grid('leather eyepatch cup', rows, True), (0, -1, 0))
+    it.add(solid(cup, .0024, -1), 'black leather eyepatch', 'patch-black')
+    # Rolled edge, then a running stitch just inside it.
+    it.add(sweep('eyepatch rolled edge', rim, circle(.0021, 10), closed=True,
+                 up=lambda p, t, i: Vector((0, -1, 0))), 'eyepatch leather rim', 'leather-dark')
+    stitches(it, 'eyepatch stitch', [cup_point(.86, i, .0004) for i in range(n)], 'eyepatch stitching', 'thread-tan',
+             length=.0029, gap=.0021, radius=.00062)
+    # Brass rings at the inner top corner and at the outer corner.
+    corners = []
+    for theta, axis in ((math.radians(62), (0, -1, .15)), (math.radians(172), (-.6, -1, 0))):
+        dx, dz = _patch_outline(theta)
+        x, z = cx + dx * 1.02, cz + dz * 1.02
+        p = Vector((x, face_y(x, z) - .0052, z))
+        corners.append(p)
+        it.add(ring('strap ring', p, axis, .0036, .0009, 28, 8), 'eyepatch brass rings', 'brass')
+    p_in, p_out = corners
+    # Strap: from the inner ring up across the forehead, around the head, and
+    # back under the right temple to the outer ring.
+    strap_pts = [
+        p_in + Vector((.001, -.0006, .003)),
+        Vector((-.006, face_y(-.006, 1.632) - .0045, 1.632)),
+        skull_point(math.radians(-78), 1.650, .0047),
+        skull_point(math.radians(-50), 1.663, .0049),
+        skull_point(math.radians(-20), 1.668, .0049),
+        skull_point(math.radians(15), 1.664, .0049),
+        skull_point(math.radians(55), 1.652, .0049),
+        skull_point(math.radians(95), 1.638, .0049),
+        skull_point(math.radians(135), 1.622, .0049),
+        skull_point(math.radians(175), 1.608, .0049),
+        skull_point(math.radians(205), 1.603, .0049),
+        Vector((-.0925, face_y(-.0925, 1.6025) - .0038, 1.6025)),
+        p_out + Vector((-.0035, .0005, 0)),
+    ]
+    strap = sweep('eyepatch leather strap', spline(strap_pts, 6), rrect(.0018, .0056, .0008), caps=True,
+                  up=lambda p, t, i: Vector((p.x, p.y + .012, 0)))
+    it.add(strap, 'eyepatch leather strap', 'leather-dark')
     return it
 
 
 # ------------------------------------------------------------------ hats
 
 SEAT_Z, IN_RX, IN_RY, CY = 1.692, .118, .143, -.012   # template hat opening
+# One `covered` cut serves every covered hat. Their crowns and bands rise from
+# the opening, walls up to 4 mm thick inwards (wizard, top hat), the lowest
+# edge being the Santa cuff at 1.684 m. From there to the cut plane the hair
+# stays TUCK_MARGIN inside the opening, easing in over TUCK_BAND below, so no
+# lock pokes through a wall or comes out on top of a brim.
+TUCK_TOP, TUCK_BAND, TUCK_MARGIN = 1.684, .016, .006
+
+
+def tuck_under_opening(ob):
+    """Draw a covered haircut (template space) inside the hat opening."""
+    import numpy as np
+    me = ob.data
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get('co', co)
+    matrix = np.array(ob.matrix_world)
+    p = co.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
+    t = np.clip((p[:, 2] - (TUCK_TOP - TUCK_BAND)) / TUCK_BAND, 0, 1)
+    weight = t * t * (3 - 2 * t)
+    dx, dy = p[:, 0], p[:, 1] - CY
+    radius = np.hypot(dx, dy)
+    angle = np.arctan2(dy, dx)
+    limit = 1 / np.sqrt((np.cos(angle) / IN_RX) ** 2 + (np.sin(angle) / IN_RY) ** 2) - TUCK_MARGIN
+    target = np.where(radius > limit, limit + (radius - limit) * (1 - weight), radius)
+    scale = np.divide(target, radius, out=np.ones_like(radius), where=radius > 1e-9)
+    moved = int(np.count_nonzero(target < radius - 1e-7))
+    p[:, 0], p[:, 1] = dx * scale, CY + dy * scale
+    local = (p - matrix[:3, 3]) @ np.linalg.inv(matrix[:3, :3]).T
+    me.vertices.foreach_set('co', local.astype(np.float32).ravel())
+    me.update()
+    ob['hat_tuck_vertices'] = moved
+    return moved
 
 
 def brim(it, name, outer_rx, outer_ry, height, mat, edge_mat=None, rows=9, n=96, thickness=.0045):
@@ -673,6 +935,96 @@ def classy_hat():
     return it
 
 
+def _plush(p, scale, amount):
+    """Soft fur tufts: two octaves of Perlin noise (deterministic) around p."""
+    q = Vector(p) * scale
+    return amount * (noise.noise(q) + .45 * noise.noise(q * 2.3 + Vector((3.1, 1.7, 5.3))))
+
+
+def _outward(ob):
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    return ob
+
+
+def santa_hat():
+    """Floppy Santa hat: plush fur cuff, flopped velvet crown, pompom and holly."""
+    it = Item('santa-hat', 'template')
+    zc, half_h, half_w, clear = 1.713, .029, .0118, .0008
+    rx, ry = IN_RX + clear, IN_RY + clear
+
+    def cuff(a, phi, fluff=True):
+        """Rolled cuff around the head opening: a squircle section swept on the
+        opening ellipse, flat on the head and tufted outside."""
+        c, s = math.cos(phi), math.sin(phi)
+        d = half_w + half_w * math.copysign(abs(c) ** (2 / 3), c)
+        base = Vector((rx * math.cos(a), CY + ry * math.sin(a), zc + half_h * math.copysign(abs(s) ** (2 / 3), s)))
+        n = Vector((math.cos(a) / rx, math.sin(a) / ry, 0)).normalized()
+        if fluff:
+            d += _plush(base, 80, .0028) * max(0.0, min(1.0, (c + .35) / .7))
+        return base + n * d
+    rows = [[cuff(i * TAU / 128, k * TAU / 28) for i in range(128)] for k in range(28)]
+    it.add(_outward(grid('plush fur cuff', rows, closed_v=True)), 'plush fur cuff', 'fur-white')
+
+    # Velvet crown tucked into the cuff. It rises, then flops over in a wide
+    # bend (wider than the tube, so the fold never pinches) towards the
+    # wearer's left and back, where the pompom hangs beside the head.
+    flop = Vector((.91, .41, 0)).normalized()
+    profile = [(0, 1.708), (0, 1.745), (.002, 1.79), (.008, 1.83), (.020, 1.865), (.040, 1.895), (.068, 1.915),
+               (.098, 1.918), (.124, 1.905), (.146, 1.882), (.160, 1.852), (.166, 1.82)]
+    spine = spline([(flop.x * h, CY + flop.y * h, z) for h, z in profile], 6)
+    radii = spline([(.1245, .1495, 0), (.1215, .1455, 0), (.106, .124, 0), (.084, .095, 0), (.060, .065, 0),
+                    (.042, .044, 0), (.031, .032, 0), (.025, .025, 0), (.020, .020, 0), (.016, .016, 0),
+                    (.013, .013, 0), (.0105, .0105, 0)], 6)
+    count, n = len(spine), 56
+    rows = []
+    for k, p in enumerate(spine):
+        q = k / (count - 1)
+        t = (spine[min(k + 1, count - 1)] - spine[max(k - 1, 0)]).normalized()
+        N = (Vector((0, 1, 0)) - t * t.y).normalized()
+        B = t.cross(N)
+        row = []
+        for i in range(n):
+            a = i * TAU / n
+            # Soft velvet ripples, strongest midway up the crown.
+            w = 1 + .022 * math.sin(5 * a + 4 * q) * math.sin(math.pi * q)
+            row.append(p + N * (radii[k].y * w * math.cos(a)) + B * (radii[k].x * w * math.sin(a)))
+        rows.append(row)
+    it.add(solid(grid('santa velvet crown', rows), .0035, -1), 'santa velvet crown', 'velvet-red')
+
+    # Fluffy pompom on the tip.
+    tip = spine[-1] + (spine[-1] - spine[-2]).normalized() * .012
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=40, v_segments=24, radius=1)
+    for v in bm.verts:
+        d = v.co.normalized()
+        v.co = tip + d * (.031 + _plush(d, 6, .0036))
+    it.add(link('fur pompom', bm), 'plush fur cuff', 'fur-white')
+
+    # Holly sprig on the cuff at the wearer's right front.
+    a0 = math.radians(228)
+    root = cuff(a0, 0, False)
+    out = Vector((math.cos(a0) / rx, math.sin(a0) / ry, 0)).normalized()
+    side = Vector((0, 0, 1)).cross(out).normalized()
+    upv = Vector((0, 0, 1))
+    leaf = [(0, 0), (.004, .003), (.0086, .0058), (.0063, .0105), (.0089, .0155), (.0059, .0195), (.0073, .0245),
+            (.0036, .0282), (0, .034)]
+    outline = leaf + [(-x, y) for x, y in reversed(leaf[1:-1])]
+    for beta in (math.radians(48), math.radians(-42)):
+        ds = side * math.cos(beta) - upv * math.sin(beta)
+        dt = upv * math.cos(beta) + side * math.sin(beta)
+
+        def place(s, t, ds=ds, dt=dt):
+            return root + out * (.0045 + 14 * s * s + .03 * t * t) + ds * s + dt * (t + .004), out
+        it.add(bevel(plate('holly leaf', outline, place, .0016, smooth=True), .0005, 1), 'holly leaves', 'holly')
+    berries = [root + out * .0078 + side * dx + upv * dz for dx, dz in [(0, .0035), (-.0052, -.0012), (.0049, -.0021)]]
+    it.add(beads('holly berry', berries, .0046, 12, 8), 'holly berries', 'berry')
+    return it
+
+
 def kings_crown():
     it = Item('gold-crown', 'template')
     z0, z1 = 1.697, 1.733
@@ -853,7 +1205,132 @@ def helmet():
     return it
 
 
-ITEMS = [goggles, sunglasses, beret, wizard_hat, classy_hat, kings_crown, helmet]
+def cord(name, path, radius, closed=True, lobes=3, pitch=.006, n=12):
+    """Twisted straw cord: a lobed section turning along the path, one lobe
+    passing every `pitch` metres."""
+    path = [Vector(p) for p in path]
+    count = len(path)
+    rows, travelled = [], 0.0
+    for i, p in enumerate(path):
+        a = path[(i - 1) % count] if closed else path[max(i - 1, 0)]
+        b = path[(i + 1) % count] if closed else path[min(i + 1, count - 1)]
+        if i:
+            travelled += (p - path[i - 1]).length
+        t = (b - a).normalized()
+        ref = Vector((0, 0, 1)) if abs(t.z) < .9 else Vector((1, 0, 0))
+        normal = (ref - t * ref.dot(t)).normalized()
+        binormal = t.cross(normal)
+        twist = travelled / (pitch * lobes) * TAU
+        row = []
+        for k in range(n):
+            angle = k * TAU / n
+            r = radius * (1 + .2 * math.cos(lobes * angle - twist))
+            row.append(p + normal * (r * math.cos(angle)) + binormal * (r * math.sin(angle)))
+        rows.append(row)
+    return grid(name, rows, True, closed, not closed, not closed)
+
+
+STRAW_ROWS, STRAW_STRANDS = 6, 14   # plait rows and strands per texture tile
+STRAW_TILE = .036                     # metres covered by the six rows of a tile
+
+
+def smoothstep(t):
+    t = max(0.0, min(1.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def straw_hat():
+    """Luffy's straw hat: a tall rounded crown over a broad crimson band, and a
+    wide, nearly flat brim finished with a twisted straw edge and a few frayed
+    straws (template space). The sewn plait rows come from the straw maps
+    (surface_textures), so the shapes themselves stay smooth."""
+    it = Item('straw-hat', 'template')
+    rx0, ry0 = IN_RX + .0055, IN_RY + .0055
+    wall, top = .046, .141
+    ratio0 = ry0 / rx0
+
+    # Crown meridian (radius factor, height above the seat): a short wall that
+    # carries the band, then a full superelliptic dome.
+    meridian = [(1.0 - .015 * k / 7, -.004 + (wall + .004) * k / 7) for k in range(8)]
+    for k in range(1, 25):
+        t = k / 24 * math.pi / 2
+        meridian.append((.985 * math.cos(t) ** (2 / 2.35), wall + (top - wall) * math.sin(t) ** (2 / 2.35)))
+    lengths = [0.0]
+    for (r0, h0), (r1, h1) in zip(meridian, meridian[1:]):
+        lengths.append(lengths[-1] + math.hypot((r1 - r0) * (rx0 + ry0) / 2, h1 - h0))
+    q_wall = lengths[7] / lengths[-1]
+
+    def crown_point(a, k):
+        f, h = meridian[k]
+        # The opening follows the head; the dome rounds off towards the top.
+        ratio = ratio0 + (1.06 - ratio0) * smoothstep((lengths[k] / lengths[-1] - q_wall) / (1 - q_wall))
+        return Vector((rx0 * f * math.cos(a), CY + rx0 * ratio * f * math.sin(a), SEAT_Z + h))
+
+    n = 112
+    rows = [[crown_point(i * TAU / n, k) for i in range(n)] for k in range(len(meridian))]
+    crown = grid('straw crown dome', rows, uv=lambda i, j: (i / n * 9, lengths[j] / STRAW_TILE))
+    it.add(solid(crown, .004, -1), 'golden straw crown', 'straw')
+
+    # Broad crimson band, flat and taut around the crown wall.
+    def wall_point(a, h, out=0.0):
+        f = 1 - .015 * (h + .004) / (wall + .004)
+        rx, ry = rx0 * f, ry0 * f
+        normal = Vector((math.cos(a) / rx, math.sin(a) / ry, 0)).normalized()
+        return Vector((rx * math.cos(a), CY + ry * math.sin(a), SEAT_Z + h)) + normal * out, normal
+    band_low, band_high, lift = -.0015, .0405, .0021
+
+    def band(u, v):
+        return wall_point(u * TAU, band_low + (band_high - band_low) * v, lift)[0]
+    it.add(solid(surface('crimson band', band, n, 7), .0016, 1), 'crimson band', 'ribbon-red')
+    for h in (band_low, band_high):
+        edge = [wall_point(i * TAU / n, h, lift + .0008)[0] for i in range(n)]
+        it.add(sweep('band hem', edge, circle(.0011, 8), closed=True,
+                     up=lambda p, t, i: Vector((0, 0, 1))), 'crimson band', 'ribbon-red')
+    # The band's end overlaps itself at the back, cut on a slant.
+    start = math.radians(108)
+    flap = [(start, band_low + .0012), (start + .105, band_low + .0012), (start + .125, band_high - .0012),
+            (start, band_high - .0012)]
+
+    def on_band(s, t):
+        p, normal = wall_point(s, t, lift + .0016)
+        return p, normal
+    it.add(bevel(plate('band overlap', flap, on_band, .0011, smooth=True), .0004, 1), 'crimson band', 'ribbon-red')
+
+    # Wide brim: nearly flat, settling a little towards its edge, gently uneven.
+    outer_rx, outer_ry = .272, .291
+
+    def brim_point(u, v):
+        a = u * TAU
+        rx = rx0 - .002 + (outer_rx - rx0 + .002) * v
+        ry = ry0 - .002 + (outer_ry - ry0 + .002) * v
+        droop = -.016 * v ** 1.8 + .0035 * math.cos(2 * a) * v ** 2
+        wave = (.0030 * math.sin(3 * a + .9) + .0016 * math.sin(7 * a + 2.1)) * v ** 2.2
+        return Vector((rx * math.cos(a), CY + ry * math.sin(a), SEAT_Z - .0015 + droop + wave))
+    brim_width = (outer_rx + outer_ry - rx0 - ry0) / 2
+    brim = surface('straw wide brim', brim_point, 144, 14,
+                   uv=lambda u, v: (u * 15, v * brim_width / STRAW_TILE))
+    it.add(solid(brim, .0046, 0), 'golden straw brim', 'straw')
+
+    # Twisted straw edge, and the frayed straws Luffy's hat is known for.
+    edge = [brim_point(i / 900, 1) for i in range(900)]
+    it.add(cord('braided brim edge', edge, .0036, pitch=.0055), 'braided straw edge', 'straw-weave')
+    for degrees, spread, tilt, length in [(14, -.45, .10, .019), (17, .05, -.06, .027), (20, .5, .14, .015),
+                                          (149, .35, .08, .021), (153, -.2, -.1, .025), (241, .3, .12, .014),
+                                          (302, -.4, -.05, .018), (306, .15, .1, .024), (309, .55, -.12, .013),
+                                          (357, .25, .06, .016)]:
+        u = degrees / 360
+        root = brim_point(u, .985)
+        out = (brim_point(u, 1) - brim_point(u, .9)).normalized()
+        side = Vector((0, 0, 1)).cross(out).normalized()
+        direction = (out + side * spread + Vector((0, 0, tilt))).normalized()
+        bend = side * (.18 * spread) - Vector((0, 0, .1))
+        path = [root + direction * (length * k / 6) + bend * (length * (k / 6) ** 2) for k in range(7)]
+        it.add(sweep('frayed straw', path, rrect(.0007, .0024, .0003), [(1, 1 - .75 * k / 6) for k in range(7)],
+                     up=lambda p, t, i: Vector((0, 0, 1))), 'braided straw edge', 'straw-weave')
+    return it
+
+
+ITEMS = [goggles, sunglasses, pirate_eyepatch, beret, wizard_hat, classy_hat, kings_crown, helmet, santa_hat, straw_hat]
 
 
 def build(emit, world_to_template, materials, only=None):
@@ -879,3 +1356,68 @@ def build(emit, world_to_template, materials, only=None):
 def make_materials(material):
     """Materials through the build's own factory: material(name, colour, rough, metal, glow)."""
     return {key: material(*spec) for key, spec in MATERIALS.items()}
+
+
+def straw_maps(directory, colour, size=512):
+    """Tileable sewn-plait maps (albedo, tangent normal, roughness) as PNGs.
+
+    A tile holds STRAW_ROWS rows of flat plait along u. In each row the
+    strands slant one way in the upper half and the other way in the lower
+    half, the herringbone of a straw braid; the seams between rows sink and
+    darken. Returns {'color'|'normal'|'roughness': path}.
+    """
+    import numpy as np
+    v, u = np.mgrid[0:size, 0:size].astype(np.float64) / size
+    r = v * STRAW_ROWS
+    fr = r - np.floor(r)
+    half = np.where(fr < .5, 1.0, -1.0)
+    slant = u * STRAW_STRANDS + half * (fr - .5) * 1.3 + np.floor(r) * .5
+    strand = .5 + .5 * np.cos(slant * TAU)
+    row = np.sin(np.pi * fr) ** .7
+    fibre = .5 + .5 * np.cos((u * STRAW_STRANDS * 7 + half * fr * 6) * TAU)
+    height = row * (.72 + .28 * strand) + .025 * fibre * row
+    du = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * size / 2
+    dv = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * size / 2
+    k = .8 / np.percentile(np.hypot(du, dv), 96)
+    nx, ny = -du * k, -dv * k
+    length = np.sqrt(nx * nx + ny * ny + 1)
+    one = np.ones_like(u)
+    rgb = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    shade = (.80 + .20 * row) * (.95 + .05 * strand) * (.985 + .03 * np.sin(np.floor(r) * 2.7))
+    maps = {
+        'color': (np.stack([np.clip(c * shade, 0, 1) for c in rgb] + [one], -1), 'sRGB'),
+        'normal': (np.stack((nx / length * .5 + .5, ny / length * .5 + .5, 1 / length * .5 + .5, one), -1), 'Non-Color'),
+        'roughness': (np.stack([.5 + .24 * (1 - row) + .06 * (1 - strand)] * 3 + [one], -1), 'Non-Color'),
+    }
+    paths = {}
+    for channel, (pixels, space) in maps.items():
+        image = bpy.data.images.new(f'straw plait {channel}', width=size, height=size, alpha=False)
+        image.colorspace_settings.name = space
+        image.pixels.foreach_set(pixels.astype(np.float32).ravel())
+        image.filepath_raw = str(directory / f'straw-{channel}.png')
+        image.file_format = 'PNG'
+        image.save()
+        paths[channel] = image.filepath_raw
+        bpy.data.images.remove(image)
+    return paths
+
+
+def surface_textures(materials, directory):
+    """Write the straw maps into `directory` and wire them into the straw material."""
+    directory.mkdir(parents=True, exist_ok=True)
+    paths = straw_maps(directory, MATERIALS['straw'][1])
+    mat = materials['straw']
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    shader = next(node for node in nodes if node.type == 'BSDF_PRINCIPLED')
+
+    def image(channel):
+        node = nodes.new('ShaderNodeTexImage')
+        node.image = bpy.data.images.load(paths[channel], check_existing=True)
+        node.image.colorspace_settings.name = 'sRGB' if channel == 'color' else 'Non-Color'
+        return node
+    links.new(image('color').outputs['Color'], shader.inputs['Base Color'])
+    normal = nodes.new('ShaderNodeNormalMap')
+    normal.inputs['Strength'].default_value = .85
+    links.new(image('normal').outputs['Color'], normal.inputs['Color'])
+    links.new(normal.outputs['Normal'], shader.inputs['Normal'])
+    links.new(image('roughness').outputs['Color'], shader.inputs['Roughness'])

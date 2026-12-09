@@ -1,8 +1,80 @@
 {
-  "revision": "catalogue-v13-ear-outfits-headwear-held-items",
-  "catalogueSha256": "a34887353a00f8335d54bd86a70fddf7fd517fffedb77b918d0a662cce093a88",
+  "revision": "catalogue-v22-outfits",
+  "catalogueSha256": "3860c9e9d493ccb6daa5129cd1a1ab683602c6242395f18f265b9427723d90b6",
   "renderSource": "catalogue.blend",
   "items": {
+    "fripouille": {
+      "slot": "pet",
+      "file": "items/fripouille.webp",
+      "meshCount": 3,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
+    "meadow-rabbit": {
+      "slot": "pet",
+      "file": "items/meadow-rabbit.webp",
+      "meshCount": 1,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
+    "ranger-dog": {
+      "slot": "pet",
+      "file": "items/ranger-dog.webp",
+      "meshCount": 1,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
+    "scarlet-parrot": {
+      "slot": "pet",
+      "file": "items/scarlet-parrot.webp",
+      "meshCount": 1,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
+    "starry-dragon": {
+      "slot": "pet",
+      "file": "items/starry-dragon.webp",
+      "meshCount": 16,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
+    "pocket-turtle": {
+      "slot": "pet",
+      "file": "items/pocket-turtle.webp",
+      "meshCount": 2,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
+    "snow-owl": {
+      "slot": "pet",
+      "file": "items/snow-owl.webp",
+      "meshCount": 1,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
+    "forest-fox": {
+      "slot": "pet",
+      "file": "items/forest-fox.webp",
+      "meshCount": 1,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
+    "royal-pony": {
+      "slot": "pet",
+      "file": "items/royal-pony.webp",
+      "meshCount": 6,
+      "containsBody": false,
+      "source": "assets/pets/catalogue.glb",
+      "revision": "pets-v17"
+    },
     "elf-ears": {
       "slot": "accessory",
       "file": "items/elf-ears.webp",
@@ -15,10 +87,10 @@
       "meshCount": 4,
       "containsBody": false
     },
-    "pierced-ears": {
+    "pirate-eyepatch": {
       "slot": "accessory",
-      "file": "items/pierced-ears.webp",
-      "meshCount": 6,
+      "file": "items/pirate-eyepatch.webp",
+      "meshCount": 4,
       "containsBody": false
     },
     "sunglasses": {
@@ -51,6 +123,12 @@
       "meshCount": 1,
       "containsBody": false
     },
+    "ponytail": {
+      "slot": "hair",
+      "file": "items/ponytail.webp",
+      "meshCount": 5,
+      "containsBody": false
+    },
     "short": {
       "slot": "hair",
       "file": "items/short.webp",
@@ -81,10 +159,22 @@
       "meshCount": 6,
       "containsBody": false
     },
+    "santa-hat": {
+      "slot": "hat",
+      "file": "items/santa-hat.webp",
+      "meshCount": 4,
+      "containsBody": false
+    },
     "steel-helm": {
       "slot": "hat",
       "file": "items/steel-helm.webp",
       "meshCount": 5,
+      "containsBody": false
+    },
+    "straw-hat": {
+      "slot": "hat",
+      "file": "items/straw-hat.webp",
+      "meshCount": 3,
       "containsBody": false
     },
     "wizard-hat": {
@@ -96,49 +186,91 @@
     "alchemist": {
       "slot": "outfit",
       "file": "items/alchemist.webp",
-      "meshCount": 76,
+      "meshCount": 80,
       "containsBody": false
     },
     "bard": {
       "slot": "outfit",
       "file": "items/bard.webp",
-      "meshCount": 11,
+      "meshCount": 10,
       "containsBody": false
     },
     "black-mage": {
       "slot": "outfit",
       "file": "items/black-mage.webp",
-      "meshCount": 53,
+      "meshCount": 51,
       "containsBody": false
     },
     "cartographer": {
       "slot": "outfit",
       "file": "items/cartographer.webp",
-      "meshCount": 66,
+      "meshCount": 71,
+      "containsBody": false
+    },
+    "druid": {
+      "slot": "outfit",
+      "file": "items/druid.webp",
+      "meshCount": 77,
       "containsBody": false
     },
     "grammar-mage": {
       "slot": "outfit",
       "file": "items/grammar-mage.webp",
-      "meshCount": 34,
+      "meshCount": 32,
+      "containsBody": false
+    },
+    "grand-archmage": {
+      "slot": "outfit",
+      "file": "items/grand-archmage.webp",
+      "meshCount": 98,
       "containsBody": false
     },
     "healer": {
       "slot": "outfit",
       "file": "items/healer.webp",
-      "meshCount": 59,
+      "meshCount": 62,
       "containsBody": false
     },
     "honor-knight": {
       "slot": "outfit",
       "file": "items/honor-knight.webp",
-      "meshCount": 177,
+      "meshCount": 208,
       "containsBody": false
     },
     "horse-keeper": {
       "slot": "outfit",
       "file": "items/horse-keeper.webp",
-      "meshCount": 255,
+      "meshCount": 288,
+      "containsBody": false
+    },
+    "pirate": {
+      "slot": "outfit",
+      "file": "items/pirate.webp",
+      "meshCount": 51,
+      "containsBody": false
+    },
+    "realm-sovereign": {
+      "slot": "outfit",
+      "file": "items/realm-sovereign.webp",
+      "meshCount": 279,
+      "containsBody": false
+    },
+    "samurai": {
+      "slot": "outfit",
+      "file": "items/samurai.webp",
+      "meshCount": 174,
+      "containsBody": false
+    },
+    "scholar": {
+      "slot": "outfit",
+      "file": "items/scholar.webp",
+      "meshCount": 50,
+      "containsBody": false
+    },
+    "soccer-kit": {
+      "slot": "outfit",
+      "file": "items/soccer-kit.webp",
+      "meshCount": 53,
       "containsBody": false
     },
     "starter": {
@@ -150,13 +282,43 @@
     "story-keeper": {
       "slot": "outfit",
       "file": "items/story-keeper.webp",
-      "meshCount": 141,
+      "meshCount": 169,
+      "containsBody": false
+    },
+    "tuxedo": {
+      "slot": "outfit",
+      "file": "items/tuxedo.webp",
+      "meshCount": 56,
+      "containsBody": false
+    },
+    "viking": {
+      "slot": "outfit",
+      "file": "items/viking.webp",
+      "meshCount": 48,
       "containsBody": false
     },
     "vocab-ranger": {
       "slot": "outfit",
       "file": "items/vocab-ranger.webp",
-      "meshCount": 45,
+      "meshCount": 42,
+      "containsBody": false
+    },
+    "american-shield": {
+      "slot": "shield",
+      "file": "items/american-shield.webp",
+      "meshCount": 2,
+      "containsBody": false
+    },
+    "crystal-shield": {
+      "slot": "shield",
+      "file": "items/crystal-shield.webp",
+      "meshCount": 2,
+      "containsBody": false
+    },
+    "dragon-shield": {
+      "slot": "shield",
+      "file": "items/dragon-shield.webp",
+      "meshCount": 2,
       "containsBody": false
     },
     "hero-shield": {
@@ -171,9 +333,93 @@
       "meshCount": 1,
       "containsBody": false
     },
+    "police-shield": {
+      "slot": "shield",
+      "file": "items/police-shield.webp",
+      "meshCount": 2,
+      "containsBody": false
+    },
+    "roman-shield": {
+      "slot": "shield",
+      "file": "items/roman-shield.webp",
+      "meshCount": 2,
+      "containsBody": false
+    },
+    "stop-shield": {
+      "slot": "shield",
+      "file": "items/stop-shield.webp",
+      "meshCount": 2,
+      "containsBody": false
+    },
+    "viking-shield": {
+      "slot": "shield",
+      "file": "items/viking-shield.webp",
+      "meshCount": 2,
+      "containsBody": false
+    },
     "wooden-shield": {
       "slot": "shield",
       "file": "items/wooden-shield.webp",
+      "meshCount": 1,
+      "containsBody": false
+    },
+    "adventurer-boots": {
+      "slot": "shoes",
+      "file": "items/adventurer-boots.webp",
+      "meshCount": 6,
+      "containsBody": false
+    },
+    "classic-shoes": {
+      "slot": "shoes",
+      "file": "items/classic-shoes.webp",
+      "meshCount": 1,
+      "containsBody": false
+    },
+    "cowboy-boots": {
+      "slot": "shoes",
+      "file": "items/cowboy-boots.webp",
+      "meshCount": 5,
+      "containsBody": false
+    },
+    "dress-shoes": {
+      "slot": "shoes",
+      "file": "items/dress-shoes.webp",
+      "meshCount": 2,
+      "containsBody": false
+    },
+    "flip-flops": {
+      "slot": "shoes",
+      "file": "items/flip-flops.webp",
+      "meshCount": 4,
+      "containsBody": false
+    },
+    "gladiator-sandals": {
+      "slot": "shoes",
+      "file": "items/gladiator-sandals.webp",
+      "meshCount": 4,
+      "containsBody": false
+    },
+    "leather-boots": {
+      "slot": "shoes",
+      "file": "items/leather-boots.webp",
+      "meshCount": 4,
+      "containsBody": false
+    },
+    "rain-boots": {
+      "slot": "shoes",
+      "file": "items/rain-boots.webp",
+      "meshCount": 3,
+      "containsBody": false
+    },
+    "sneakers": {
+      "slot": "shoes",
+      "file": "items/sneakers.webp",
+      "meshCount": 6,
+      "containsBody": false
+    },
+    "battle-axe": {
+      "slot": "weapon",
+      "file": "items/battle-axe.webp",
       "meshCount": 1,
       "containsBody": false
     },
@@ -183,9 +429,27 @@
       "meshCount": 1,
       "containsBody": false
     },
+    "hunting-bow": {
+      "slot": "weapon",
+      "file": "items/hunting-bow.webp",
+      "meshCount": 2,
+      "containsBody": false
+    },
     "japanese-blade": {
       "slot": "weapon",
       "file": "items/japanese-blade.webp",
+      "meshCount": 1,
+      "containsBody": false
+    },
+    "knight-spear": {
+      "slot": "weapon",
+      "file": "items/knight-spear.webp",
+      "meshCount": 1,
+      "containsBody": false
+    },
+    "lore-lantern": {
+      "slot": "weapon",
+      "file": "items/lore-lantern.webp",
       "meshCount": 1,
       "containsBody": false
     },
@@ -201,9 +465,27 @@
       "meshCount": 1,
       "containsBody": false
     },
+    "royal-scepter": {
+      "slot": "weapon",
+      "file": "items/royal-scepter.webp",
+      "meshCount": 1,
+      "containsBody": false
+    },
+    "spell-grimoire": {
+      "slot": "weapon",
+      "file": "items/spell-grimoire.webp",
+      "meshCount": 1,
+      "containsBody": false
+    },
     "templar-dagger": {
       "slot": "weapon",
       "file": "items/templar-dagger.webp",
+      "meshCount": 1,
+      "containsBody": false
+    },
+    "war-hammer": {
+      "slot": "weapon",
+      "file": "items/war-hammer.webp",
       "meshCount": 1,
       "containsBody": false
     },
@@ -212,46 +494,6 @@
       "file": "items/wooden-staff.webp",
       "meshCount": 1,
       "containsBody": false
-    },
-    "fripouille": {
-      "slot": "pet",
-      "file": "items/fripouille.webp",
-      "meshCount": 5,
-      "containsBody": false,
-      "source": "assets/pets/catalogue.glb",
-      "revision": "pets-v9"
-    },
-    "meadow-rabbit": {
-      "slot": "pet",
-      "file": "items/meadow-rabbit.webp",
-      "meshCount": 1,
-      "containsBody": false,
-      "source": "assets/pets/catalogue.glb",
-      "revision": "pets-v9"
-    },
-    "ranger-dog": {
-      "slot": "pet",
-      "file": "items/ranger-dog.webp",
-      "meshCount": 3,
-      "containsBody": false,
-      "source": "assets/pets/catalogue.glb",
-      "revision": "pets-v9"
-    },
-    "scarlet-parrot": {
-      "slot": "pet",
-      "file": "items/scarlet-parrot.webp",
-      "meshCount": 1,
-      "containsBody": false,
-      "source": "assets/pets/catalogue.glb",
-      "revision": "pets-v9"
-    },
-    "starry-dragon": {
-      "slot": "pet",
-      "file": "items/starry-dragon.webp",
-      "meshCount": 16,
-      "containsBody": false,
-      "source": "assets/pets/catalogue.glb",
-      "revision": "pets-v9"
     }
   },
   "portraits": {
@@ -262,8 +504,8 @@
       "width": 768,
       "height": 1152,
       "hair": "short",
-      "renderer": "Three.js, stylized-v10, daylight, full silhouette",
-      "bytes": 38326
+      "renderer": "Three.js, stylized-v19, daylight, full silhouette",
+      "bytes": 40416
     },
     "female": {
       "file": "portraits/female.webp",
@@ -272,9 +514,9 @@
       "width": 768,
       "height": 1152,
       "hair": "long",
-      "renderer": "Three.js, stylized-v10, daylight, full silhouette",
-      "bytes": 40020
+      "renderer": "Three.js, stylized-v19, daylight, full silhouette",
+      "bytes": 41696
     }
   },
-  "portraitRevision": "stylized-v10-front-hd"
+  "portraitRevision": "stylized-v19-front-hd"
 }

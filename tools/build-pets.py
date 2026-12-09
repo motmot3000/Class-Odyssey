@@ -196,9 +196,7 @@ def import_pet(archive, kind, temporary):
             face.material_index = 0
             face.use_smooth = True
     body = max(objects, key=lambda o: len(o.data.vertices))
-    # The rabbit stays a small, bare companion: no scarf.
-    if kind != 'rabbit':
-        objects += accessories(body, kind, height / {'cat': .5, 'dog': .65}[kind])
+    # All companions stay natural and bare (no scarves on rabbit, cat, or dog).
     if kind in ['dog', 'rabbit']:
         decimate = body.modifiers.new('Companion triangle budget', 'DECIMATE')
         decimate.ratio = .34 if kind == 'dog' else .42
@@ -225,7 +223,7 @@ def import_pet(archive, kind, temporary):
         'sourceArchive': archive.name, 'sourceSha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
         'triangles': triangles, 'meshes': len(objects), 'heightMeters': height,
         'bounds': [list(lower), list(upper)], 'validation': 'PASS',
-        'adaptation': ('Small seated still pose, soft cream coat, hazel eyes, no scarf; no rig or animation.' if kind == 'rabbit' else 'Original coat and anatomy; matte painted materials and a plain fitted woven scarf; static supplied pose.')
+        'adaptation': ('Small seated still pose, soft cream coat, hazel eyes, no scarf; no rig or animation.' if kind == 'rabbit' else 'Original coat and anatomy; matte painted materials, bare natural neck (no scarf); static supplied pose.')
     }
 
 
@@ -679,7 +677,9 @@ with tempfile.TemporaryDirectory(prefix='odyssey-pets-') as temp:
     for objects in pets.values():
         for obj in objects:
             obj.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=str(OUT / 'catalogue.glb'), use_selection=True,
+    # The glTF importer recreates every scene of the file it reads (empty ones
+    # included): export the active scene only, or they pile up run after run.
+    bpy.ops.export_scene.gltf(filepath=str(OUT / 'catalogue.glb'), use_selection=True, use_active_scene=True,
                               export_extras=True, export_animations=False, export_image_format='JPEG', export_jpeg_quality=90)
     render_previews(pets)
 report['bytes'] = (OUT / 'catalogue.glb').stat().st_size

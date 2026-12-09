@@ -9,3 +9,11 @@ data
 server/data
 var
 *.log
+# Build inputs the server never sends: .blend files are refused by
+# server/static.mjs, and pages download catalogue.runtime.glb, not the
+# Blender exports it is built from.
+assets/**/*.blend
+assets/**/*.blend1
+assets/items-3d/catalogue.glb
+assets/character-stylized/catalogue.glb
+assets/character-review*

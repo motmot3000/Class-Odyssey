@@ -29,6 +29,8 @@ function sync() {
 
 async function openLive() {
   live = true;
+  // A viewer whose context was never given back cannot recover: build a new one.
+  if (contextLost) { viewer?.dispose(); viewer = undefined; contextLost = false; }
   sync();
   if (viewer || pending) return;
   status.hidden = false;
@@ -40,7 +42,8 @@ async function openLive() {
     viewer = await createViewer(container, {
       modelURL: '/assets/mini-hero/sunlit-adventurer.glb', label: 'du petit aventurier', studio: 'daylight',
       onProgress: progress => { status.textContent = `Chargement du personnage 3D… ${progress} %`; },
-      onError: message => { contextLost = true; status.textContent = message; status.hidden = false; status.classList.add('error'); sync(); }
+      onError: message => { contextLost = true; status.textContent = message; status.hidden = false; status.classList.add('error'); retry.hidden = false; sync(); },
+      onRestore: () => { contextLost = false; status.hidden = retry.hidden = true; status.classList.remove('error'); sync(); }
     });
     liveLabel = container.getAttribute('aria-label');
     status.hidden = true;

@@ -1,12 +1,26 @@
 const defaults={gender:'male',outfit:'base',item:'none',pack:false,dye:'sage'};
-let state={...defaults};let viewer;let pending;let angle='quarter';let rotating=false;let stageInView=true;
+let state={...defaults};let viewer;let pending;let angle='quarter';let rotating=false;let stageInView=true;let contextLost=false;
 const names={male:'Noa',female:'Mila',base:'Essentiel',explorer:'Éclaireur',traveller:'Voyageur',none:'sans accessoire',satchel:'sacoche',lantern:'lanterne',sage:'Sauge',mist:'Brume',sand:'Sable'};
 const viewNames={front:'vue de face',quarter:'vue de trois quarts',back:'vue de dos',outfit:'détail de la tenue',face:'détail du visage',free:'vue libre'};
 const container=document.querySelector('#wardrobe-viewer');const poster=document.querySelector('#wardrobe-poster');const loading=document.querySelector('#loading-message');const retry=document.querySelector('#retry-load');const message=document.querySelector('#action-message');
 function setReady(ready){document.querySelectorAll('[data-slot],[data-angle],#pack-toggle,#export-look,#reset-look,#rotate-look').forEach(control=>{control.disabled=!ready;});}
 function label(){container.setAttribute('aria-label',`${names[state.gender]} — tenue ${names[state.outfit]}, ${names[state.item]}${state.pack?', sac à dos':''} — ${rotating?'rotation en cours':viewNames[angle]}`);}
 function sync(){document.querySelectorAll('[data-slot]').forEach(button=>button.setAttribute('aria-pressed',String(state[button.dataset.slot]===button.dataset.value)));document.querySelector('#pack-toggle').checked=state.pack;document.querySelector('#dye-field').hidden=state.outfit!=='base';document.querySelector('#dye-name').textContent=names[state.dye];document.querySelector('#character-name').textContent=names[state.gender];document.querySelector('#look-description').textContent=`${names[state.outfit]} · ${names[state.item]}${state.pack?' · sac à dos':''}`;poster.src=`/assets/wardrobe/${state.gender==='male'?'noa':'mila'}-portrait.webp`;poster.alt=`${names[state.gender]}, aperçu de la tenue essentielle`;label();if(viewer){const count=viewer.applyState(state);document.querySelector('#visible-pieces').textContent=`${count.pieces} pièces affichées`;}}
+function showLive() {
+  poster.hidden = true;
+  loading.hidden = true;
+  loading.classList.remove('error');
+  retry.hidden = true;
+  const canvas = container.querySelector('canvas');
+  if (canvas) canvas.hidden = false;
+  setReady(true);
+  document.querySelector('.render-label').textContent = '3D en temps réel';
+  sync();
+  viewer.setVisible(stageInView && !document.hidden);
+}
 async function load() {
+  // A viewer whose context was never given back cannot recover: build a new one.
+  if (contextLost) { viewer?.dispose(); viewer = undefined; contextLost = false; }
   if (viewer || pending) return;
   setReady(false);
   retry.hidden = true;
@@ -19,10 +33,12 @@ async function load() {
     viewer = await createWardrobeViewer(container, state, {
       onProgress: value => { loading.textContent = `Chargement du vestiaire… ${value} %`; },
       onError: text => {
+        contextLost = true;
         setReady(false);
         loading.textContent = text;
         loading.hidden = false;
         loading.classList.add('error');
+        retry.hidden = false;
         poster.hidden = false;
         container.setAttribute('aria-label', `${names[state.gender]}, aperçu de la tenue essentielle — 3D indisponible`);
         const canvas = container.querySelector('canvas');
@@ -30,6 +46,7 @@ async function load() {
         document.querySelector('.render-label').textContent = 'Aperçu Blender';
         document.querySelector('#visible-pieces').textContent = '3D indisponible';
       },
+      onRestore: () => { contextLost = false; showLive(); },
       onFreeView: () => {
         angle = 'free';
         rotating = false;
@@ -38,12 +55,7 @@ async function load() {
         label();
       }
     });
-    poster.hidden = true;
-    loading.hidden = true;
-    setReady(true);
-    document.querySelector('.render-label').textContent = '3D en temps réel';
-    sync();
-    viewer.setVisible(stageInView && !document.hidden);
+    showLive();
   })().catch(error => {
     console.error('Wardrobe loading:', error);
     loading.textContent = 'Le vestiaire 3D n’a pas pu être chargé. L’aperçu reste disponible.';

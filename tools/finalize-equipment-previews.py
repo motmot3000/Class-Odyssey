@@ -39,7 +39,7 @@ if '--normalize-only' in sys.argv:
     print(f"PREVIEWS_NORMALIZED: {len(list((OUT/'items').glob('*.webp')))} item thumbnails")
     sys.exit(0)
 
-items = [] if portraits_only else list(report['items'].values())
+items = [] if portraits_only else [entry for entry in report['items'].values() if entry.get('slot') != 'pet']
 for entry in items + list(report['portraits'].values()):
     target = OUT/entry['file']
     target.parent.mkdir(parents=True,exist_ok=True)
@@ -53,7 +53,7 @@ if any('bytes' in entry for entry in report['portraits'].values()):
     (OUT/'manifest.json').write_text(json.dumps(report, indent=2)+'\n')
 
 files = [] if portraits_only else sorted((RAW/'review').glob('*.png'))
-files += [RAW/Path(entry['file']).with_suffix('.png') for entry in (report['portraits'] if portraits_only else report['items']).values()]
+files += [RAW/Path(entry['file']).with_suffix('.png') for entry in (report['portraits'].values() if portraits_only else items)]
 cell_w,cell_h,columns=240,280,6
 sheet = Image.new('RGB',(cell_w*columns,cell_h*((len(files)+columns-1)//columns)), '#e7e9df')
 draw = ImageDraw.Draw(sheet)

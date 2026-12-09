@@ -30,9 +30,10 @@ SEED_MARGIN = .025      # a seed lies this close outside the arm skin (cuffs, tr
 GROW_MARGIN = .050      # the region grows this far off the arm, never past
 INWARD_MARGIN = .012    # ...and only this far past the arm towards the body (the
                         # flank touches the sleeve by the elbow: past this, it would go too)
-CLOTH_MARGIN = .032     # clothes: a sleeve hugs the arm
+CLOTH_MARGIN = .036     # clothes: a sleeve hugs the arm (a fur cuff stands a little off it)
+CUFF_FLARE = .009       # ...and may open this much wider towards the wrist (bell cuffs)
 OWNERSHIP_MARGIN = .002  # a sleeve is nearer the forearm skin than the body skin
-WRIST_MARGIN = .012     # ...and ends at the wrist
+WRIST_MARGIN = .024     # ...and ends at the wrist, a flared cuff just past it
 HUG_DEPTH = .002        # a welded body corner of the skin sinks this far under it
 CLOTH_HUG = .008        # ...of a sleeve, stays this far off the arm skin
 
@@ -159,9 +160,11 @@ class ArmBend:
         t, d = self.coordinates(P)
         excess = d - self.arm_radius(t)
         inward = self.inward_offset(P) - np.interp(t, self.slices, self.inward)
-        allowed = (t > BLEND[0] - .004) & (excess < (GROW_MARGIN if skin else CLOTH_MARGIN)) & (inward < INWARD_MARGIN)
+        margin = GROW_MARGIN if skin else CLOTH_MARGIN + CUFF_FLARE * _smooth((t - .6 * self.wrist) / (.3 * self.wrist))
+        within = (t > BLEND[0] - .004) & (excess < margin)
         if not skin:
-            allowed &= t < self.wrist + WRIST_MARGIN
+            within &= t < self.wrist + WRIST_MARGIN
+        allowed = within & (inward < INWARD_MARGIN)
         seeds = allowed & (t > SEED_SPAN[0]) & (t < SEED_SPAN[1]) & (excess < SEED_MARGIN)
         if not skin:
             # A sleeve lies over the arm skin; a hip or a skirt brushing the
@@ -169,6 +172,13 @@ class ArmBend:
             over = self.over_arm(P)
             allowed &= over
             seeds &= over
+            # A piece lying wholly round the forearm (a cuff, a trim ring, a
+            # tie) moves as one with it, its inner side by the body included;
+            # so does one lying wholly on its outer side (a rivet, a splint, a
+            # line of filigree, an open guard). A bead, a rivet or a lame on
+            # the hip by the arm does neither.
+            if within.all() and (self.wraps(P) or (allowed.all() and (inward < 0).all() and (excess < SEED_MARGIN).all())):
+                return within.copy()
         if not seeds.any():
             return np.zeros(len(P), bool)
         neighbours = [[] for _ in range(len(P))]

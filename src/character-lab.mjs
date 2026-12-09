@@ -63,6 +63,10 @@ async function loadViewer() {
       onError: message => {
         contextErrors.set(variant, message);
         if (viewers.has(variant)) readyViewer(variant);
+      },
+      onRestore: () => {
+        contextErrors.delete(variant);
+        if (viewers.has(variant)) readyViewer(variant);
       }
     });
     viewers.set(variant, viewer);

@@ -24,7 +24,9 @@ Les textures de peau ne portent pas de racines peintes.
 **État :** exports stabilisés et manifeste généré. Les dix variantes conservent
 la même géométrie par personnage ; seule la carnation varie.
 
-- `boy-medium.glb` et `girl-medium.glb` : références pour l’ajustement des items.
+- `boy-medium.glb` et `girl-medium.glb` : références pour l’ajustement des items,
+  lues sur place par `tools/build-items-3d.py` et épinglées par SHA-256, avec
+  `manifest.json`, dans `assets/items-3d/sources/provenance.json`.
 - `base-characters.blend` : scènes éditables des deux bases.
 - `manifest.json` : ancrages et variantes. Les rayons de l’assise sont mesurés
   sur une section du crâne, avec 6 mm de marge ; le centre du crâne est un repère

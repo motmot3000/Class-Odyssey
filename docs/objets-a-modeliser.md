@@ -24,59 +24,72 @@ avant intégration.
 
 | # | Item | Slot | Niv. | Prix | Notes |
 |---|------|------|------|------|-------|
-| 1 | Hache | weapon | 4 | 40 | Manche bois + tête acier |
-| 2 | Arc | weapon | 6 | 65 | Avec carquois dans le dos (`back`) |
-| 3 | Marteau | weapon | 7 | 80 | Alternative « force » à l'épée |
-| 4 | Lance | weapon | 8 | 95 | Complète `honor-knight` |
-| 5 | Sceptre | weapon | 10 | 110 | Cohérent avec `gold-crown` |
-| 6 | Lanterne | weapon | 2 | 15 | Une main, prix bas ; existe déjà en 2D (`lore-lantern`) |
-| 7 | Grimoire | weapon | 5 | 50 | Existe déjà en 2D (`spell-grimoire`) |
+| 1 | ~~Hache~~ *(fait, `battle-axe`)* | weapon | 4 | 40 | Hache à barbe : manche de chêne, tête d'acier au tranchant poli tourné vers l'avant, pose `ready` |
+| 2 | ~~Arc~~ *(fait, `hunting-bow`)* | weapon | 6 | 65 | Arc recourbé tenu droit (pose `staff`), corde côté corps ; carquois sur l'ancre `back` en deux assises (`back_fit` : `close` sur tunique, `cape` par-dessus cape, capuche ou mante) |
+| 3 | ~~Marteau~~ *(fait, `war-hammer`)* | weapon | 7 | 80 | Marteau de guerre à deux faces, bande de bronze, attelles rivetées, pose `ready` |
+| 4 | ~~Lance~~ *(fait, `knight-spear`)* | weapon | 8 | 95 | Lance posée au sol (pose `staff`), lame en feuille, bagues d'or, sans fanion |
+| 5 | ~~Sceptre~~ *(fait, `royal-scepter`)* | weapon | 10 | 110 | Or, rubis, saphirs et perles de `gold-crown` (finitions partagées), globe de saphir sous une croix pattée, pose `ready` |
+| 6 | ~~Lanterne~~ *(fait, `lore-lantern`, `stylized-v11`)* | weapon | 5 | 50 | Modélisée (potence en fer forgé + lanterne hexagonale vitrail ambre), intégrée en boutique |
+| 7 | ~~Grimoire~~ *(fait, `spell-grimoire`)* | weapon | 5 | 50 | Livre bordeaux porté par sa sangle, pendu d'aplomb sous le poing (pose `staff`), médaillon à joyau lumineux |
 
-### 1.2 Animaux / familiers — pipeline B
+### 1.1b Boucliers (bras gauche) — pipeline A (`SOURCED`, `stylized-v17`)
 
-| # | Item | Niv. | Prix | Notes |
-|---|------|------|------|-------|
-| 1 | Poney / cheval | 10 | 150 | **Très cher**, modèle compact (~0,9 m au garrot), au sol |
-| 2 | Chouette | 5 | 60 | Épaule ou au sol ; thème école/mage |
-| 3 | Renard | 6 | 70 | |
-| 4 | Tortue | 2 | 20 | Petit format, niveau d'entrée |
+Sept nouveaux boucliers fournis, retouchés et harmonisés dans Blender (`tools/prepare-sourced-shields.py` → `assets/items-3d/sources/held/*.glb`), montés sur l'avant-bras gauche (`grip_left`, poignée + sangle) pour étaler la progression jusqu'au niveau 15 (en complément de `wooden-shield` niv. 2, `knight-shield` niv. 6 et `hero-shield` niv. 10) :
 
-### 1.3 Tenues — pipeline C
+| # | Item | ID | Niv. | Prix | Notes |
+|---|------|----|------|------|-------|
+| 1 | ~~Bouclier Stop~~ *(fait)* | `stop-shield` | 3 | 30 | Panneau STOP octogonal nettoyé, bandes de fer rivetées au dos (`scrap-shield.zip`) |
+| 2 | ~~Bouclier de police~~ *(fait)* | `police-shield` | 5 | 50 | Bouclier tactique bleu marine compact (0,31 × 0,56 m) à visière et insigne doré, porté sur l'avant-bras gauche (`riot-shield.zip`) |
+| 3 | ~~Bouclier romain~~ *(fait)* | `roman-shield` | 8 | 50 | Scutum incurvé cramoisi à ailes dorées et umbo métallique (`scutum.zip`) |
+| 4 | ~~Bouclier viking~~ *(fait)* | `viking-shield` | 9 | 70 | Bouclier rond en chêne sombre aux deux dragons dorés et rebord de cuivre, décimé de 613k à 14,7k tris (`viking-shield-copper.zip`) |
+| 5 | ~~Bouclier américain~~ *(fait)* | `american-shield` | 12 | 100 | Bouclier rond étoilé rouge, argent et bleu en alliage satiné nettoyé (`captain-america-shield(1).zip`) |
+| 6 | ~~Bouclier du dragon~~ *(fait)* | `dragon-shield` | 7 | 50 | Écu d'acier bleui à deux dragons dorés et soleil lumineux (`dragon-shield.zip`) |
+| 7 | ~~Bouclier de cristal~~ *(fait)* | `crystal-shield` | 13 | 150 | Bouclier incurvé doré serti de cristal émeraude lumineux (`skyrim-glass-shield.zip`) |
 
-| # | Item | Niv. | Prix | Notes |
-|---|------|------|------|-------|
-| 1 | Maillot de foot | 2 | 35 | Tenue funky, numéro au dos, short + chaussettes |
-| 2 | Smoking | 6 | 80 | Nœud papillon |
-| 3 | Costard | 5 | 70 | Costume complet, cravate |
-| 4 | Robe de soirée | 7 | 90 | Longue, élégante |
-| 5 | Robe classe | 4 | 55 | Mi-longue, habillée |
-| 6 | Samouraï | 7 | 85 | Complète le katana (`japanese-blade`) existant |
-| 7 | Viking | 6 | 75 | Complète hache/marteau |
-| 8 | Druide | 5 | 65 | Thème nature/animaux |
-| 9 | Pirate | 4 | 60 | Va avec cache-œil (accessoire) |
-| 10 | Érudit | 3 | 45 | Complète le grimoire |
-| 11 | Prince / Princesse | 9 | 105 | Complète sceptre + couronne |
-| 12 | Grand Archmage | 9 | 100 | **Déjà dessiné en 2D** (`grand-archmage` dans `src/avatar.mjs`), retiré du catalogue |
-| 13 | Souverain du Royaume | 10 | 120 | **Déjà dessiné en 2D** (`realm-sovereign`), retiré du catalogue |
-
-### 1.4 Chaussures — **nouvelle catégorie `shoes`** (slot à créer)
-
-Les bottes sont aujourd'hui fondues dans chaque tenue
-(`split_footwear` / `core_part: 'boots'` dans `tools/build-items-3d.py`) et
-toujours visibles. La catégorie exige : pieds neutres dans les tenues
-complètes, pièce `shoes` interchangeable montée sur les deux bases.
+### 1.2 Animaux / familiers — pipeline B *(fait, `pets-v17`, 9 familiers, sans foulards)*
 
 | # | Item | Niv. | Prix | Notes |
 |---|------|------|------|-------|
-| 1 | Chaussures classiques | 1 | 0 | Défaut gratuit (les bottes actuelles) |
-| 2 | Baskets | 2 | 20 | |
-| 3 | Bottes | 3 | 30 | |
-| 4 | Bottes de cowboy | 5 | 55 | |
-| 5 | Chaussures classe | 4 | 40 | Richelieues vernies |
-| 6 | Chaussures d'aventurier | 3 | 35 | Bottines lacées |
-| 7 | Tongs | 2 | 15 | Fun |
-| 8 | Sandales gladiateur | 4 | 35 | Reste dans le ton médiéval |
-| 9 | Bottes de pluie | 2 | 25 | Couleurs vives |
+| 1 | ~~Tortue~~ *(refaite, `pocket-turtle`, `pets-v16`)* | 4 | 50 | Nouveau modèle `tortoise-realistic-stylized-animal-character.zip` : tortue en marche (~0,47 m, tête levée, plastron décollé du sol), couleur, relief et occlusion cuits depuis la source, carapace fauve et brune, yeux brillants avec reflet |
+| 2 | ~~Chouette~~ *(refait, `snow-owl`, `pets-v12`)* | 6 | 70 | Sculptée depuis `owl-sculpt.zip` (sans branche), agrandie et perchée sur l'épaule gauche (`mount: 'shoulder'`), plumage blanc strié peint, yeux dorés, bec ardoise et serres ocre |
+| 3 | ~~Renard~~ *(refait, `forest-fox`, `pets-v14`)* | 8 | 90 | Adapté depuis `fox-idle.zip` (~0,46 m), pelage roux peint, regard doux aux grands yeux noisette ronds à reflets, sans foulard, queue touffue à pointe blanche |
+| 4 | ~~Cheval royal~~ *(refait, `royal-pony`, `pets-v17`)* | 15 | 150 | Adapté depuis `armored-horse.zip` (~1,21 m), visage dégagé (chanfrein réduit à un frontal en écu cerclé d'or), yeux de cheval modélisés d'après l'anatomie (iris brun foncé à pupille horizontale et corps noirs, paupière charnue avec pli, bords humides, caroncule, cils, reflet), encolure d'acier gravé or, caparaçon cramoisi et or, selle acajou, boucles laiton et queue sculptée |
+
+### 1.3 Tenues — pipeline C *(fait, `stylized-v15`, niveaux 3 à 15 + accessoire `pirate-eyepatch`)*
+
+| # | Item | Niv. | Prix | Notes |
+|---|------|------|------|-------|
+| 1 | ~~Maillot de foot~~ *(fait, `soccer-kit`, `stylized-v12`)* | 9 | 100 | Maillot bleu royal n° 10 (manches courtes, col V, blason), short blanc rayé bleu, chaussettes montantes (`coversLegs: true`) |
+| 2 | ~~Érudit~~ *(retravaillé le 2026-12-07, bandoulière retirée le 2026-12-08, `scholar`)* | 3 | 45 | Robe universitaire bordeaux, étole bordée d'or d'un seul tenant autour du cou, boutons dorés, sacoche à livres et parchemin (`coversLegs: true`) |
+| 3 | ~~Robe classe~~ *(retirée le 2026-12-08, `classy-dress` ; acheteurs remboursés)* | — | — | — |
+| 4 | ~~Pirate~~ *(retravaillé le 2026-12-07, `pirate` + accessoire `pirate-eyepatch` niv. 5 / 35)* | 5 | 60 | Chemise crème lacée, gilet bleu marine galonné d'or (dos complet, emmanchures arrondies, bretelles d'épaule), ceinture écarlate nouée à pans plats, baudrier de cuir (`coversLegs: true`) |
+| 5 | ~~Druide~~ *(retravaillé le 2026-12-07, `druid`)* | 6 | 50 | Robe mousse sous une double cape de feuilles pointues, capuche, vigne brodée, amulette émeraude sur disque sculpté, ceinture de lianes et serpe dorée (`coversLegs: true`) |
+| 6 | ~~Costard~~ *(retiré le 2026-12-07, `suit` : le smoking suffit ; acheteurs remboursés)* | — | — | — |
+| 7 | ~~Viking~~ *(fait, `viking`, `stylized-v15`)* | 8 | 70 | Pelisse de loup sur les épaules, baudrier croisé clouté, médaillon bronze et lanières aux mollets (`coversLegs: true`) |
+| 8 | ~~Smoking~~ *(retravaillé le 2026-12-07, `tuxedo`)* | 10 | 100 | Veste de smoking (col châle satin, un bouton, basques presque fermées), chemise à plastron plissé et boutons d'onyx, nœud papillon en satin noir, pantalon droit à bande satinée (`coversLegs: true`) |
+| 9 | ~~Samouraï~~ *(refait le 2026-12-07, `samurai`)* | 12 | 100 | Dō laqué noir à lames et mon doré, watagami, grandes sode et kusazuri lacés de soie écarlate avec hishinui, agemaki dans le dos, col de kimono, hakama indigo plissé, kote et suneate à attelles (`coversLegs: true`) |
+| 10 | ~~Robe de soirée~~ *(retirée le 2026-12-07, `evening-gown` ; acheteurs remboursés)* | — | — | — |
+| 11 | ~~Grand Archmage~~ *(retravaillé le 2026-12-07, `grand-archmage`)* | 11 | 100 | Robe améthyste, étoles runiques, manteau étoilé à pointes dorées sous une capelette festonnée, haut col évasé à gemmes, cercle arcanique doré dans le dos, cristal de ceinture à chaînettes, ourlet étoilé (`coversLegs: true`) |
+| 12 | ~~Prince / Princesse~~ *(retirée le 2026-12-07, `royal-heir` ; acheteurs remboursés)* | — | — | — |
+| 13 | ~~King of Class Odyssey~~ *(ex-Souverain du Royaume, retravaillé le 2026-12-07, ID `realm-sovereign` conservé)* | 15 | 150 | Harnais de plates commun en finition dorée à filets d'acier bleui, soleil de rubis, fleurs de lys écarlates, manteau écarlate bordé d'hermine et mantelet d'hermine fermé par une chaîne (`coversLegs: true`) |
+
+### 1.4 Chaussures — **catégorie `shoes`** *(fait, `stylized-v14`)*
+
+Les bottes de base ont été détachées de `core` en `shoes:classic-shoes` (défaut
+gratuit niveau 1), avec 8 paires déblocables du niveau 3 au niveau 12 montées
+sur Noa et Mila (`tools/blender/footwear.py`).
+
+| # | Item | Niv. | Prix | Notes |
+|---|------|------|------|-------|
+| 1 | ~~Chaussures classiques~~ *(fait, `classic-shoes`)* | 1 | 0 | Défaut gratuit (bottes de base détachées) |
+| 2 | ~~Tongs~~ *(fait, `flip-flops`)* | 5 | 30 | Semelle turquoise/blanche, bride corail, pieds nus teintés |
+| 3 | ~~Baskets~~ *(fait, `sneakers`)* | 7 | 50 | Baskets sportives blanches & bleu royal à lacets |
+| 4 | ~~Bottes de pluie~~ *(fait, `rain-boots`)* | 8 | 60 | Bottes jaune brillant, semelle marine crantée, boucle |
+| 5 | ~~Bottes~~ *(fait, `leather-boots`)* | 3 | 30 | Bottes mi-mollet cuir châtaigne à revers en daim |
+| 6 | ~~Chaussures d'aventurier~~ *(fait, `adventurer-boots`)* | 5 | 50 | Bottines lacées à œillets laiton et semelle crantée |
+| 7 | ~~Sandales gladiateur~~ *(fait, `gladiator-sandals`)* | 6 | 60 | Lanières cuir croisées sur le tibia, clous et boucles |
+| 8 | ~~Chaussures classe~~ *(fait, `dress-shoes`)* | 8 | 80 | Richelieues noires vernies, trépointe acajou |
+| 9 | ~~Bottes de cowboy~~ *(fait, `cowboy-boots`)* | 10 | 100 | Bout pointu acier, tige échancrée brodée or et éperons |
 
 ### 1.5 Peaux / marquages (catégorie `tone`)
 
@@ -98,14 +111,20 @@ ans — s'il est repris, redessiner en motifs tribaux/runes.
 | 2 | Rose | 4 | 30 | |
 | 3 | Cuivre / orange | 3 | 25 | Entre rouge et blond |
 
-### 1.7 Coiffures
+### 1.7 Coiffures *(fait, 7 coupes 3D + Chauve ; trois coupes tressées retirées le 2026-12-08)*
 
 | # | Item | Niv. | Prix | Notes |
 |---|------|------|------|-------|
-| 1 | Queue de cheval | 2 | 20 | |
-| 2 | Couettes | 3 | 30 | Deux tresses |
-| 3 | Tresse longue | 4 | 35 | Vérifier doublon avec `curly` (la Tresse actuelle) avant modélisation |
-| 4 | Coupe royale | 8 | 85 | **Déjà dessinée en 2D** (`royal-hair`), retirée du catalogue |
+| 1 | ~~Queue de cheval~~ *(fait, `ponytail`, élastique replacé le 2026-12-08)* | 6 | 55 | Queue de cheval haute fluide, élastique doré serré à la base de la queue |
+| 2 | ~~Couettes~~ *(retirée le 2026-12-08, `pigtails` ; acheteurs remboursés)* | — | — | — |
+| 3 | ~~Tresse longue~~ *(retirée le 2026-12-08, `long-braid` ; acheteurs remboursés)* | — | — | — |
+| 4 | ~~Coupe royale~~ *(retirée le 2026-12-08, `royal-hair` ; acheteurs remboursés)* | — | — | — |
+
+### 1.7b Chapeau ajouté *(fait, `stylized-v16`)*
+
+| # | Item | Niv. | Prix | Notes |
+|---|------|------|------|-------|
+| 1 | ~~Chapeau de paille~~ *(refait façon Luffy, `straw-hat`, `stylized-v19`)* | 12 | 85 | Calotte haute et ronde, large bandeau rouge avec recouvrement au dos, bord plat ondulé à bordure torsadée et brins effilochés ; rangs de paille tressée par textures (`straw-*.png`) |
 
 ### 1.8 Titres
 
@@ -178,7 +197,7 @@ trouvés comme référence visuelle uniquement.
 |----------|-----------|----|---------|
 | **A — procédural** | armes, boucliers, objets tenus | `tools/blender/held_items.py` + `tools/build-items-3d.py` | Ajouter une fonction maker dans `BLADES`/`SHIELDS` (ou `SOURCED` pour un GLB fourni) ; matières mates (acier satiné, laiton brossé, bois, cuir châtain) ; lame au repos vers le bas |
 | **B — adaptation** | animaux/familiers | `tools/build-pets.py` | Archive zip en argument (GLB/FBX/OBJ + textures) ; adapter : matières mates peintes, pose statique, pas de rig ni animation, visage de jeu si besoin (grands yeux ronds), échelle réelle (`heightMeters`), partagé garçon/fille |
-| **C — procédural** | tenues, couvre-chefs | `tools/build-items-3d.py` | Volumes mesurés sur les bases `sources/boy-medium.glb` et `sources/girl-medium.glb` ; drapé des capes depuis le col ; `coversLegs` si la tenue apporte ses jambes |
+| **C — procédural** | tenues, couvre-chefs | `tools/build-items-3d.py` | Volumes mesurés sur les bases `characters-base/boy-medium.glb` et `characters-base/girl-medium.glb` ; drapé des capes depuis le col ; `coversLegs` si la tenue apporte ses jambes |
 
 Constantes de construction : mètres, Blender Z-up face -Y / glTF Y-up face +Z,
 origine au sol, pose statique (bras 82° depuis T, coudes 8°, doigts 10°).

@@ -154,15 +154,21 @@ def studio():
     scene.render.filepath=str(OUT/'neutral-portrait.png')
 
 
-def export():
-    scene=bpy.context.scene
+def export_models():
+    """T-pose (armature rest) and relaxed GLBs of the active scene only."""
     bpy.ops.object.select_all(action='DESELECT')
     for obj in character.objects: obj.select_set(True)
     bpy.context.view_layer.objects.active=rig
     pose(False)
-    bpy.ops.export_scene.gltf(filepath=str(OUT/'neutral-tpose.glb'),export_format='GLB',use_selection=True,export_apply=True,export_yup=True,export_animations=False)
+    bpy.ops.export_scene.gltf(filepath=str(OUT/'neutral-tpose.glb'),export_format='GLB',use_selection=True,use_active_scene=True,export_apply=True,export_yup=True,export_animations=False)
     pose(True)
-    bpy.ops.export_scene.gltf(filepath=str(OUT/'neutral-hero.glb'),export_format='GLB',use_selection=True,export_apply=True,export_yup=True,export_animations=False)
+    # Without animations the exporter writes the armature rest pose unless the
+    # current pose is requested: the relaxed file used to repeat the T-pose.
+    bpy.ops.export_scene.gltf(filepath=str(OUT/'neutral-hero.glb'),export_format='GLB',use_selection=True,use_active_scene=True,export_apply=True,export_yup=True,export_animations=False,export_rest_position_armature=False)
+
+
+def export():
+    export_models()
     bpy.ops.file.pack_all()
     bpy.context.preferences.filepaths.save_version=0
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT/'neutral-hero.blend'))
