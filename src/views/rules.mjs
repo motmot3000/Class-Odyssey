@@ -26,7 +26,7 @@ function renderList(section, rules, editing) {
         <span class="rule-edit-text">${escapeHtml(ruleText(rule)) || t("rules.edit.emptyItem")}</span>
         <span class="rule-edit-mark" aria-hidden="true">${icon("edit")}</span>
       </button>
-      <button class="rule-remove" type="button" data-action="rule-remove" data-section="${section}" data-index="${index}" aria-label="${escapeHtml(t("rules.edit.remove"))}" title="${escapeHtml(t("rules.edit.remove"))}">${icon("trash")}</button>
+      <button class="rule-remove" type="button" data-action="rule-remove" data-section="${section}" data-index="${index}" aria-label="${escapeHtml(t("rules.edit.removeAria", { text: ruleText(rule) }))}" title="${escapeHtml(t("rules.edit.remove"))}">${icon("trash")}</button>
     </li>`).join("")}
     ${rules.length ? "" : `<li class="rule-empty">${t("rules.edit.empty")}</li>`}
     <li class="rule-add">

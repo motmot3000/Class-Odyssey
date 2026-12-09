@@ -53,7 +53,7 @@ so pick/select behaviour is identical. Ranking order comes from the pure
 `rankPupils()` in `src/domain.mjs`: dense rank by level, XP inside a rank,
 money ignored.
 
-The browser teacher gate is a classroom interaction safeguard, not a separate server identity for pupils. The API authenticates the account token; admin routes additionally require the admin role. Unlock state is bound to its account and expires thirty minutes after password verification. Folding/reopening does not extend this deadline. Explicit locking or sign-out revokes it immediately. No countdown is shown: `enforceTeacherLock()` in `app.mjs` checks the grant every second and re-renders once when it lapses, so an open console falls back to the password screen.
+The browser teacher gate is a classroom interaction safeguard, not a separate server identity for pupils. The API authenticates the account token; admin routes additionally require the admin role. Unlock state is bound to its account and expires thirty minutes after password verification. It lives only in the page's memory and only a checked password (or the account creation that just set it) opens it, so it cannot be forged from browser storage; a reload or a new tab asks for the password again. Offline, five wrong passwords in a row pause the local check for five minutes. Folding/reopening does not extend this deadline. Explicit locking or sign-out revokes it immediately. No countdown is shown: `enforceTeacherLock()` in `app.mjs` checks the grant every second and re-renders once when it lapses, so an open console falls back to the password screen.
 
 Every asynchronous result must check its captured account/token before touching state. In particular, imports, saves and password checks must not act on a newly signed-in account. The server rechecks sessions after receiving request bodies because a token may have been revoked while a body was arriving.
 
@@ -123,7 +123,7 @@ The product is Class Odyssey. Historical `classquest` identifiers are deliberate
 | `classquest:v1:<account>` and `:dirty` | `domain.mjs`, `app.mjs` | Cached state, including unsynced edits |
 | `classquest:v1:<account>:conflict:<timestamp>` | `app.mjs` | Archived local conflict copies |
 | `classquest:session` | `session.mjs`, `index.html` | Session and offline verifier |
-| `classquest:adult` | `session.mjs` | Account-bound thirty-minute teacher grant |
+| `classquest:adult` | `session.mjs` | Legacy teacher grant: never read, removed on lock |
 | `classodyssey:board-layout` | `app.mjs` | Device class layout (`grid`, `list`, `ranking`) |
 | `classquest:theme` | `app.mjs`, `index.html`, `gamification.mjs` | Device theme preference |
 | `classquest.lang` and `classquest.lang:<account>` | `i18n.mjs`, `app.mjs`, `index.html` | Device/account language preference |
@@ -131,6 +131,7 @@ The product is Class Odyssey. Historical `classquest` identifiers are deliberate
 | `classquest.portrait-cache.v1` | `portrait-runtime.mjs` | Regenerable portrait cache |
 | `classquest:teacher-recovery` (sessionStorage) | `app.mjs` | In-progress Google teacher recovery |
 | `classquest_oauth` (cookie) | `server/google.mjs` | In-progress OAuth state |
+| `classodyssey_bind` (cookie) | `server/server.mjs`, `server/api.mjs` | HttpOnly half of a session; sessions without it predate the cookie |
 
 `normalizePupil()` also migrates historical cosmetic IDs (`RENAMED_ITEMS`, `MOVED_TO_ACCESSORIES`) and restores free starter inventory. Do not remove that compatibility logic because an old identifier is absent from today's shop. A formerly free item that becomes paid needs an explicit one-off migration, not repeated removal at every load. Never recalculate earned XP, coins or HP merely to normalize a save.
 

@@ -37,6 +37,7 @@ import {
   updateCosmetics,
   xpNeededForLevel
 } from "../src/domain.mjs";
+import { isStateDocument } from "../src/state-schema.mjs";
 
 test("malformed imports are rejected instead of crashing or duplicating identities", () => {
   for (const classes of [[null], [{ id: "a", pupils: [null] }], [{ id: "a", pupils: [] }, { id: "a", pupils: [] }], [{ id: "a", pupils: [{ id: "same" }, { id: "same" }] }]]) {
@@ -115,8 +116,10 @@ test("a new class can be created with a name and its first students", () => {
   assert.deepEqual(createClass(state, { name: "   " }), state);
 });
 
-test("the shared haircuts ship with Bald and the Braid", () => {
-  assert.deepEqual(getShopItems("hair").map((item) => item.id), ["short", "long", "medium-cut", "bald", "curly", "spiky", "bun"]);
+test("the shared haircuts ship with Bald, the Braid, the Bun and the Ponytail", () => {
+  assert.deepEqual(getShopItems("hair").map((item) => item.id), [
+    "short", "long", "medium-cut", "bald", "curly", "spiky", "bun", "ponytail"
+  ]);
   assert.equal(getShopItem("short").price, 0);
   assert.equal(getShopItem("long").price, 0);
   assert.equal(getShopItem("medium-cut").minLevel, 3);
@@ -129,8 +132,11 @@ test("the shared haircuts ship with Bald and the Braid", () => {
   assert.equal(getShopItem("spiky").price, 50);
   assert.equal(getShopItem("bun").minLevel, 6);
   assert.equal(getShopItem("bun").price, 50);
+  assert.equal(getShopItem("ponytail").minLevel, 6);
+  assert.equal(getShopItem("ponytail").price, 55);
+  // Twin Braids, Long Braid and Royal Hair are withdrawn (their price is refunded).
+  for (const id of ["pigtails", "long-braid", "royal-hair"]) assert.equal(getShopItem(id), null, id);
   assert.equal(getShopItem("braided"), null);
-  assert.equal(getShopItem("royal-hair"), null);
   assert.equal(getShopItem("wink"), null);
   assert.equal(getShopItem("sunglasses")?.type, "accessory");
   assert.equal(getShopItem("explorer-cap")?.type, "accessory");
@@ -147,13 +153,16 @@ test("shop item names use simple English for 7P and 8P pupils", () => {
     "wizard-hat": "Wizard Hat",
     "steel-helm": "Helmet",
     "classy-hat": "Classy Hat",
+    "santa-hat": "Santa Hat",
+    "straw-hat": "Straw Hat",
     short: "Short Hair",
     long: "Long Hair",
     "medium-cut": "Medium Cut",
     bald: "Bald",
     curly: "Braid",
     spiky: "Spiky Hair",
-    bun: "Bun"
+    bun: "Bun",
+    ponytail: "Ponytail"
   };
 
   for (const [id, name] of Object.entries(names)) {
@@ -161,11 +170,11 @@ test("shop item names use simple English for 7P and 8P pupils", () => {
   }
 
   for (const removedId of [
-    "shadow-hood", "winged-circlet", "star-cowl", "grand-archmage", "realm-sovereign",
-    "astral-scepter", "wisdom-relic", "ponytail", "flowing", "celestial-hair", "monk-cut", "buzz-cut", "grin",
+    "shadow-hood", "winged-circlet", "star-cowl",
+    "astral-scepter", "wisdom-relic", "flowing", "celestial-hair", "monk-cut", "buzz-cut", "grin",
     "smile", "wink", "cool", "evil", "star-eyes", "transcendent",
-    "braided", "royal-hair", "straight-short",
-    "star-shield", "lore-lantern", "spell-grimoire", "dual-daggers", "pencil-sword", "word-wand", "swords-and-shield",
+    "braided", "straight-short",
+    "star-shield", "dual-daggers", "pencil-sword", "word-wand", "swords-and-shield",
     "golden-skin", "red-skin", "green-skin", "blue-skin"
   ]) {
     assert.equal(getShopItem(removedId), null);
@@ -264,7 +273,9 @@ test("rewards for a level list unlocks and always mention HP restored above leve
 test("next reward finds the closest upcoming unlock and stops at the top", () => {
   const next = getNextReward(1);
   assert.equal(next.level, 2);
-  assert.equal(getNextReward(10), null);
+  assert.equal(getNextReward(10).level, 11);
+  assert.equal(getNextReward(13).level, 15);
+  assert.equal(getNextReward(15), null);
   const nextAt5 = getNextReward(5);
   assert.equal(nextAt5.level, 6);
 });
@@ -278,29 +289,66 @@ test("shop covers all categories with regular level unlocks up to level 10", () 
   // Faces are withdrawn. Blades (right hand) and shields (left arm) climb to
   // level 10. Hair unlocks run up to the level-6 Spiky and Bun; skin tones
   // stop at the first unlocks.
-  assert.deepEqual(getShopItems("weapon").map((item) => item.id), ["no-weapon", "templar-dagger", "medieval-sword", "metal-wand", "japanese-blade", "wooden-staff", "epic-sword"]);
-  assert.deepEqual(getShopItems("shield").map((item) => item.id), ["no-shield", "wooden-shield", "knight-shield", "hero-shield"]);
-  assert.deepEqual(getShopItems("hair").map((item) => item.id), ["short", "long", "medium-cut", "bald", "curly", "spiky", "bun"]);
+  assert.deepEqual(getShopItems("weapon").map((item) => item.id), ["no-weapon", "templar-dagger", "battle-axe", "medieval-sword", "lore-lantern", "spell-grimoire", "metal-wand", "hunting-bow", "japanese-blade", "war-hammer", "wooden-staff", "knight-spear", "royal-scepter", "epic-sword"]);
+  assert.deepEqual(getShopItems("shield").map((item) => item.id), [
+    "no-shield", "wooden-shield", "stop-shield", "knight-shield", "police-shield",
+    "dragon-shield", "roman-shield", "viking-shield", "hero-shield", "american-shield", "crystal-shield"
+  ]);
+  assert.deepEqual(getShopItems("shoes").map((item) => item.id), ["classic-shoes", "leather-boots", "flip-flops", "adventurer-boots", "gladiator-sandals", "sneakers", "rain-boots", "dress-shoes", "cowboy-boots"]);
+  assert.deepEqual(getShopItems("hair").map((item) => item.id), ["short", "long", "medium-cut", "bald", "curly", "spiky", "bun", "ponytail"]);
   assert.equal(getShopItems("tone").length, 5);
 });
 
 test("items and titles follow their intended progression", () => {
-  assert.deepEqual(getShopItems("weapon").map((item) => item.id), ["no-weapon", "templar-dagger", "medieval-sword", "metal-wand", "japanese-blade", "wooden-staff", "epic-sword"]);
-  // Epic Sword is the dearest, highest-level blade; the Hero Shield tops shields.
+  assert.deepEqual(getShopItems("weapon").map((item) => item.id), ["no-weapon", "templar-dagger", "battle-axe", "medieval-sword", "lore-lantern", "spell-grimoire", "metal-wand", "hunting-bow", "japanese-blade", "war-hammer", "wooden-staff", "knight-spear", "royal-scepter", "epic-sword"]);
+  for (const [itemId, minLevel, price] of [["lore-lantern", 5, 50], ["battle-axe", 4, 40], ["spell-grimoire", 5, 50], ["hunting-bow", 6, 65],
+    ["war-hammer", 7, 80], ["knight-spear", 8, 95], ["royal-scepter", 10, 110]]) {
+    assert.equal(getShopItem(itemId).minLevel, minLevel, itemId);
+    assert.equal(getShopItem(itemId).price, price, itemId);
+  }
+  // Epic Sword is the dearest, highest-level blade; shields progress up to Crystal Shield at level 13.
   const blades = getShopItems("weapon");
   assert.equal(Math.max(...blades.map((item) => item.price)), getShopItem("epic-sword").price);
   assert.equal(getShopItem("epic-sword").minLevel, 10);
-  assert.equal(getShopItem("hero-shield").minLevel, 10);
-  for (const list of [blades, getShopItems("shield")]) {
-    for (let i = 1; i < list.length; i += 1) assert.ok(list[i].minLevel >= list[i - 1].minLevel && list[i].price > list[i - 1].price);
+  assert.deepEqual(getShopItems("shield").map((item) => [item.id, item.minLevel, item.price]), [
+    ["no-shield", 1, 0], ["wooden-shield", 2, 20], ["stop-shield", 3, 30], ["knight-shield", 4, 50],
+    ["police-shield", 5, 50], ["dragon-shield", 7, 50], ["roman-shield", 8, 50], ["viking-shield", 9, 70],
+    ["hero-shield", 10, 100], ["american-shield", 12, 100], ["crystal-shield", 13, 150]
+  ]);
+  // Levels never go down along a list. Blades and shields never get cheaper
+  // either (two may share a tier: the Lantern and the Magic Book both cost 50
+  // at level 5); shoes are priced one by one.
+  for (const list of [blades, getShopItems("shield"), getShopItems("shoes"), getShopItems("outfit"), getShopItems("title")]) {
+    for (let i = 1; i < list.length; i += 1) assert.ok(list[i].minLevel >= list[i - 1].minLevel, list[i].id);
   }
+  for (const list of [blades, getShopItems("shield")]) {
+    for (let i = 1; i < list.length; i += 1) assert.ok(list[i].price >= list[i - 1].price, list[i].id);
+  }
+  // Classic Shoes stay the free default; the paid pairs run from level 3 to level 10.
+  assert.deepEqual(getShopItems("shoes").map((item) => [item.id, item.minLevel, item.price]), [
+    ["classic-shoes", 1, 0], ["leather-boots", 3, 30], ["flip-flops", 5, 30], ["adventurer-boots", 5, 50],
+    ["gladiator-sandals", 6, 60], ["sneakers", 7, 50], ["rain-boots", 8, 60], ["dress-shoes", 8, 80],
+    ["cowboy-boots", 10, 100]
+  ]);
+  // Classy Dress is withdrawn (its price is refunded).
+  assert.equal(getShopItem("classy-dress"), null);
+  assert.deepEqual(getShopItems("outfit").map((item) => [item.id, item.minLevel, item.price]), [
+    ["starter", 1, 0], ["bard", 1, 10], ["vocab-ranger", 2, 20], ["grammar-mage", 3, 35], ["scholar", 3, 45],
+    ["story-keeper", 5, 50], ["pirate", 5, 60], ["druid", 6, 50], ["cartographer", 6, 50],
+    ["black-mage", 7, 60], ["alchemist", 7, 60], ["honor-knight", 7, 70], ["healer", 8, 70], ["viking", 8, 70],
+    ["soccer-kit", 9, 100], ["tuxedo", 10, 100], ["horse-keeper", 10, 100], ["grand-archmage", 11, 100],
+    ["samurai", 12, 100], ["realm-sovereign", 15, 150]
+  ]);
+  assert.equal(getShopItem("soccer-kit").coversLegs, true);
+  assert.equal(getShopItem("realm-sovereign").minLevel, 15);
+  assert.equal(getShopItem("realm-sovereign").price, 150);
+  assert.equal(getShopItem("realm-sovereign").name, "King of Class Odyssey");
+  assert.equal(getShopItem("pirate-eyepatch").minLevel, 5);
+  assert.equal(getShopItem("pirate-eyepatch").price, 35);
   assert.deepEqual(
-    getShopItems("outfit").map((item) => item.id),
-    ["starter", "bard", "vocab-ranger", "grammar-mage", "story-keeper", "black-mage", "honor-knight", "cartographer", "healer", "alchemist", "horse-keeper"]
-  );
-  assert.deepEqual(
-    getShopItems("title").map((item) => item.name),
-    ["Rookie", "Pupil", "Explorer", "Star", "Champion", "Leader", "King", "Master", "Legend"]
+    getShopItems("title").map((item) => [item.name, item.minLevel, item.price]),
+    [["Rookie", 1, 0], ["Pupil", 2, 20], ["Explorer", 3, 30], ["Star", 4, 45], ["Champion", 5, 55],
+      ["Leader", 6, 65], ["King", 10, 80], ["Master", 12, 100], ["Legend", 15, 150]]
   );
 });
 
@@ -411,10 +459,10 @@ test("brown is the default eye colour and old saves fall back to it", () => {
   assert.equal(getPupilById(normalizeState(state), pupil.id).eyeColor, "brown-eyes");
 });
 
-test("hats unlock in order and the King's Crown crowns level 10", () => {
+test("hats unlock in order up to the level-12 Straw Hat", () => {
   assert.deepEqual(getShopItems("hat").map((item) => [item.id, item.minLevel, item.price]), [
-    ["no-hat", 1, 0], ["feather-beret", 2, 20], ["wizard-hat", 3, 30],
-    ["classy-hat", 5, 55], ["steel-helm", 7, 75], ["gold-crown", 10, 100]
+    ["no-hat", 1, 0], ["feather-beret", 2, 20], ["wizard-hat", 3, 30], ["santa-hat", 5, 30],
+    ["classy-hat", 5, 55], ["steel-helm", 7, 75], ["gold-crown", 10, 100], ["straw-hat", 12, 85]
   ]);
   for (const [itemId, minLevel, price] of [["explorer-cap", 1, 15], ["sunglasses", 2, 25]]) {
     assert.equal(getShopItem(itemId).minLevel, minLevel);
@@ -440,9 +488,9 @@ test("old saves move eyewear to the accessory slot and the Royal Crown to the Ki
   assert.equal(isItemOwned(migrated(both.id), "sunglasses"), true);
 });
 
-test("ear accessories unlock at their levels, persist, and old saves keep human ears", () => {
-  assert.deepEqual(getShopItems("accessory").map((item) => item.id), ["no-accessory", "explorer-cap", "sunglasses", "elf-ears", "pierced-ears"]);
-  for (const [itemId, minLevel, price] of [["elf-ears", 4, 30], ["pierced-ears", 5, 50]]) {
+test("elf ears unlock at their level, persist, and old saves keep human ears", () => {
+  assert.deepEqual(getShopItems("accessory").map((item) => item.id), ["no-accessory", "explorer-cap", "sunglasses", "elf-ears", "pirate-eyepatch"]);
+  for (const [itemId, minLevel, price] of [["elf-ears", 4, 30]]) {
     let state = createInitialState();
     const pupilId = getCurrentClass(state).pupils[0].id;
     const item = getShopItem(itemId);
@@ -469,6 +517,36 @@ test("ear accessories unlock at their levels, persist, and old saves keep human 
   assert.equal(getPupilById(normalizeState(state), pupil.id).accessory, "no-accessory");
 });
 
+test("withdrawn items leave the inventory and are refunded once", () => {
+  const state = createInitialState();
+  const pupil = getCurrentClass(state).pupils[0];
+  Object.assign(pupil, { money: 10, skin: "suit", accessory: "pierced-ears",
+    ownedItems: [...pupil.ownedItems, "suit", "pierced-ears", "pierced-ears", "evening-gown"] });
+  const once = getPupilById(normalizeState(state), pupil.id);
+  assert.equal(once.money, 10 + 75 + 50 + 115);
+  assert.equal(once.skin, "starter");
+  assert.equal(once.accessory, "no-accessory");
+  for (const id of ["suit", "pierced-ears", "evening-gown", "royal-heir"]) {
+    assert.equal(getShopItem(id), null);
+    assert.equal(once.ownedItems.includes(id), false);
+  }
+  const again = getPupilById(normalizeState(normalizeState(state)), pupil.id);
+  assert.equal(again.money, once.money);
+});
+
+test("the Classy Dress and the braided cuts are refunded and taken off", () => {
+  const state = createInitialState();
+  const pupil = getCurrentClass(state).pupils[0];
+  Object.assign(pupil, { money: 5, skin: "classy-dress", hair: "royal-hair",
+    ownedItems: [...pupil.ownedItems, "classy-dress", "pigtails", "long-braid", "royal-hair"] });
+  const once = getPupilById(normalizeState(state), pupil.id);
+  assert.equal(once.money, 5 + 55 + 65 + 75 + 90);
+  assert.equal(once.skin, "starter");
+  assert.equal(getShopItem(once.hair)?.type, "hair");
+  for (const id of ["classy-dress", "pigtails", "long-braid", "royal-hair"]) assert.equal(once.ownedItems.includes(id), false, id);
+  assert.equal(getPupilById(normalizeState(normalizeState(state)), pupil.id).money, once.money);
+});
+
 test("clicking a pupil replaces the previous selection and clicking again clears it", () => {
   let state = createInitialState();
   const pupilId = getCurrentClass(state).pupils[0].id;
@@ -483,12 +561,14 @@ test("clicking a pupil replaces the previous selection and clicking again clears
   assert.equal(state.selectedPupilId, null);
 });
 
-test("old multiple selections are reduced to the focused pupil on load", () => {
+test("a whole-class selection survives a reload, minus the pupils that left", () => {
   const raw = createInitialState();
   const ids = getCurrentClass(raw).pupils.map(pupil=>pupil.id);
-  raw.selectedPupilIds=ids;
+  raw.selectedPupilIds=[...ids, "removed-pupil", ids[0]];
   raw.selectedPupilId=ids[2];
-  assert.deepEqual(normalizeState(raw).selectedPupilIds,[ids[2]]);
+  // Rewarding the class must pay every hero, not only the focused one.
+  assert.deepEqual(normalizeState(raw).selectedPupilIds, ids);
+  assert.equal(normalizeState(raw).selectedPupilId, ids[2]);
 });
 
 test("select mode clears the single selection, and turning it off clears the bulk selection", () => {
@@ -660,4 +740,71 @@ test("rules are account data with three bilingual lists that survive a round tri
   const restored = getRules(normalizeState(legacy));
   assert.ok(restored.journey.length === 7 && restored.journey[0].fr.length > 0);
   assert.ok(restored.money[0].en.length > 0);
+});
+
+test("names are bounded where they are typed, so a long name cannot block saving", () => {
+  let state = createInitialState({ samples: false });
+  state = createClass(state, { name: "x".repeat(140) });
+  const classroom = getCurrentClass(state);
+  assert.equal(classroom.name.length, 80);
+  state = addPupil(state, classroom.id, { name: "y".repeat(140) });
+  const pupil = getCurrentClass(state).pupils[0];
+  assert.equal(pupil.name.length, 80);
+  assert.ok(isStateDocument(state), "a bounded name keeps the state saveable");
+  state = renamePupil(state, pupil.id, "z".repeat(140));
+  assert.equal(getPupilById(state, pupil.id).name.length, 80);
+  // A control character would make the whole state unsaveable too.
+  state = addPupil(state, classroom.id, { name: "Ada\u0000Lovelace" });
+  assert.ok(isStateDocument(state));
+  assert.equal(getCurrentClass(state).pupils.at(-1).name, "Ada Lovelace");
+});
+
+test("a legacy CP class next to a 7P keeps unique ids and stays saveable", () => {
+  const legacy = {
+    revision: 0,
+    activeClassId: "CP",
+    selectedPupilId: null,
+    selectMode: false,
+    selectedPupilIds: [],
+    classes: [
+      { id: "CP", name: "CP", pupils: [] },
+      { id: "7P", name: "7P", pupils: [] }
+    ],
+    events: []
+  };
+  const state = normalizeState(legacy);
+  const ids = state.classes.map((classroom) => classroom.id);
+  assert.equal(new Set(ids).size, ids.length, `duplicate class ids: ${ids.join(", ")}`);
+  // CP and 7P both migrate to 7P: the second keeps a suffix instead of colliding.
+  assert.equal(ids[0], "7P");
+  assert.match(ids[1], /^7P-[0-9a-f]{6}$/);
+  assert.ok(isStateDocument(state), "a migrated state must remain saveable");
+});
+
+test("the schema bounds are enforced where classes and pupils are created", () => {
+  let state = createInitialState({ samples: false });
+  for (let index = 0; index < 50; index += 1) state = createClass(state, { name: `Class ${index}` });
+  assert.equal(state.classes.length, 50);
+  assert.equal(createClass(state, { name: "One too many" }), state);
+  assert.ok(isStateDocument(state));
+
+  const classroom = getCurrentClass(state);
+  for (let index = 0; index < 300; index += 1) state = addPupil(state, classroom.id, { name: `Pupil ${index}` });
+  assert.equal(state.classes.find((item) => item.id === classroom.id).pupils.length, 300);
+  assert.equal(addPupil(state, classroom.id, { name: "One too many" }), state);
+  assert.ok(isStateDocument(state));
+});
+
+test("addClass cleans control characters like every other name entry point", () => {
+  let state = createInitialState({ samples: false });
+  state = addClass(state, "7P\nGroupe B");
+  assert.equal(state.classes.at(-1).name, "7P Groupe B");
+  assert.ok(isStateDocument(state));
+  state = addClass(state, "x".repeat(120));
+  assert.equal(state.classes.at(-1).name.length, 60);
+});
+
+test("a sparse pupils array is rejected instead of becoming nulls", () => {
+  const sparse = { classes: [{ id: "a", name: "A", pupils: new Array(3) }] };
+  assert.equal(isStateDocument(sparse), false);
 });

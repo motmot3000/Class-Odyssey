@@ -36,7 +36,7 @@ export function claimsProblem(claims, clientId, timeMs = Date.now()) {
   return null;
 }
 
-function parseCookies(header) {
+export function parseCookies(header) {
   const jar = {};
   for (const part of String(header || "").split(";")) {
     const index = part.indexOf("=");
@@ -58,6 +58,20 @@ function safeEqual(left, right) {
   return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
 }
 
+export function requestOrigin(req, trustProxy = false) {
+  const forwarded = trustProxy ? String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() : "";
+  const proto = forwarded === "http" || forwarded === "https" ? forwarded : (req.socket.encrypted ? "https" : "http");
+  const host = String(req.headers.host || "localhost");
+  return `${proto}://${host}`;
+}
+
+// Caddy strips /classodyssey before proxying. Trust its explicit prefix only
+// when the reverse proxy itself is trusted, never from a public request.
+export function requestPrefix(req, trustProxy = false) {
+  const value = trustProxy ? String(req.headers["x-forwarded-prefix"] || "") : "";
+  return /^\/(?:[a-z0-9_-]+(?:\/[a-z0-9_-]+)*)?$/i.test(value) && value !== "/" ? value : "";
+}
+
 export function createGoogleAuth({
   clientId = "",
   clientSecret = "",
@@ -69,19 +83,8 @@ export function createGoogleAuth({
   const enabled = Boolean(clientId && clientSecret);
   const pending = new Map();
 
-  function origin(req) {
-    const forwarded = trustProxy ? String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() : "";
-    const proto = forwarded === "http" || forwarded === "https" ? forwarded : (req.socket.encrypted ? "https" : "http");
-    const host = String(req.headers.host || "localhost");
-    return `${proto}://${host}`;
-  }
-
-  // Caddy strips /classodyssey before proxying. Trust its explicit prefix only
-  // when the reverse proxy itself is trusted, never from a public request.
-  function publicPrefix(req) {
-    const value = trustProxy ? String(req.headers["x-forwarded-prefix"] || "") : "";
-    return /^\/(?:[a-z0-9_-]+(?:\/[a-z0-9_-]+)*)?$/i.test(value) && value !== "/" ? value : "";
-  }
+  const origin = (req) => requestOrigin(req, trustProxy);
+  const publicPrefix = (req) => requestPrefix(req, trustProxy);
 
   const callbackUrl = (req) => redirectUri || `${origin(req)}${publicPrefix(req)}/api/auth/google/callback`;
   const returnPath = (req) => `${publicPrefix(req)}/`;
@@ -166,23 +169,27 @@ export function createGoogleAuth({
     }
     if (!login?.token || !login?.account) return failure(req, res, "failed");
     const exchangeCode = crypto.randomBytes(32).toString("base64url");
-    pending.set(exchangeCode, { ...login, expiresAt: now() + EXCHANGE_TTL_MS });
+    // The code is handed over in the URL, so it must stay bound to the browser
+    // that started the flow: otherwise anyone could send their own code to a
+    // victim and silently sign them into the attacker's account.
+    pending.set(exchangeCode, { ...login, binding: saved, expiresAt: now() + EXCHANGE_TTL_MS });
     if (pending.size > 100) {
       for (const [key, entry] of pending) if (entry.expiresAt <= now()) pending.delete(key);
     }
     return redirect(res, `${returnPath(req)}?google_code=${encodeURIComponent(exchangeCode)}`, {
-      "Set-Cookie": oauthCookie(req, "", 0)
+      "Set-Cookie": oauthCookie(req, saved, Math.round(EXCHANGE_TTL_MS / 1000))
     });
   }
 
-  function consumeExchangeCode(code) {
+  function consumeExchangeCode(code, cookieHeader = "") {
     const entry = pending.get(String(code || ""));
     if (!entry || entry.expiresAt <= now()) {
       if (entry) pending.delete(String(code || ""));
       return null;
     }
+    if (!safeEqual(entry.binding, parseCookies(cookieHeader)[OAUTH_COOKIE] || "")) return null;
     pending.delete(String(code || ""));
-    return { token: entry.token, account: entry.account, created: entry.created === true };
+    return { token: entry.token, bind: entry.bind, account: entry.account, created: entry.created === true };
   }
 
   return { enabled, start, callback, consumeExchangeCode };

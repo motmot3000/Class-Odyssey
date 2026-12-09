@@ -16,6 +16,7 @@ export const SHOP_CATEGORIES = [
   { type: "accessory", label: () => t("shop.cat.accessory") },
   { type: "weapon", label: () => t("shop.cat.weapon") },
   { type: "shield", label: () => t("shop.cat.shield") },
+  { type: "shoes", label: () => t("shop.cat.shoes") },
   { type: "pet", label: () => t("shop.cat.pet") },
   { type: "title", label: () => t("shop.cat.title") },
   { type: "tone", label: () => t("shop.cat.skin") }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createInitialState, getCurrentClass } from "../src/domain.mjs";
+import { createInitialState, getCurrentClass, getPupilById, updateCosmetics } from "../src/domain.mjs";
 import { setLang } from "../src/i18n.mjs";
 import { renderWelcome } from "../src/views/welcome.mjs";
 import { renderConsent, renderTeacherSetup } from "../src/views/consent.mjs";
@@ -11,7 +11,8 @@ import { renderRules } from "../src/views/rules.mjs";
 import { renderMentions, renderPrivacy, renderTerms } from "../src/views/legal.mjs";
 import { renderAppFooter } from "../src/views/footer.mjs";
 import { renderAdmin } from "../src/views/admin.mjs";
-import { renderOdysseyShop, renderOdysseyStudent, renderOdysseyTopbar, renderOdysseySheet, renderOdysseyPersonalize } from "../src/views/odyssey.mjs";
+import { getItemTier } from "../src/ui.mjs";
+import { renderOdysseyShop, renderOdysseyStudent, renderOdysseyTopbar, renderOdysseySheet, renderOdysseyPersonalize, cosmeticChangesFromDraft } from "../src/views/odyssey.mjs";
 
 test("Students cards expose the full hero stats and direct Dressing/Shop actions", () => {
   const classroom = getCurrentClass(createInitialState());
@@ -196,6 +197,14 @@ test("teachers edit rules through a dialog while pupils only read them", () => {
   assert.match(editing, /data-action="rule-add" data-section="xp"/);
   assert.match(editing, /data-action="rule-edit" data-section="journey" data-index="0"/);
   assert.match(editing, /data-action="rule-remove" data-section="journey" data-index="0"/);
+  // Nine identical "Remove" buttons are indistinguishable to a screen reader:
+  // each one names the rule it deletes, like the edit button beside it.
+  const removeButtons = [...editing.matchAll(/<button class="rule-remove"[^>]*>/g)].map((match) => match[0]);
+  assert.equal(removeButtons.length, 1);
+  const removeLabel = removeButtons[0].match(/aria-label="([^"]*)"/)[1];
+  const removeTitle = removeButtons[0].match(/title="([^"]*)"/)[1];
+  assert.notEqual(removeLabel, removeTitle, "the remove button must name the rule it deletes");
+  assert.ok(removeLabel.length > removeTitle.length);
 
   // A locked viewer never enters edit mode, even if the flag is set.
   const locked = renderRules({ unlocked: false, rules, editing: true });
@@ -344,4 +353,26 @@ test("legal pages and the footer carry the publisher, cookie notice and current 
       assert.match(footer, /data-action="manage-cookies"[^>]*hidden/);
     }
   } finally { setLang("en"); }
+});
+
+test("a skin tone picked in the dressing reaches the hero, not just the preview", () => {
+  const initial = createInitialState();
+  const pupil = getCurrentClass(initial).pupils[0];
+  const owned = {
+    ...initial,
+    classes: initial.classes.map((classroom) => ({
+      ...classroom,
+      pupils: classroom.pupils.map((item) => item.id === pupil.id ? { ...item, ownedItems: [...item.ownedItems, "dark"] } : item)
+    }))
+  };
+  const next = updateCosmetics(owned, pupil.id, cosmeticChangesFromDraft({ skinTone: "dark" }));
+  assert.equal(getPupilById(next, pupil.id).skinTone, "dark");
+});
+
+test("item tiers keep climbing past level ten", () => {
+  assert.equal(getItemTier({ minLevel: 10 }), "X");
+  assert.equal(getItemTier({ minLevel: 11 }), "XI");
+  assert.equal(getItemTier({ minLevel: 15 }), "XV");
+  assert.equal(getItemTier({ minLevel: 42 }), "XV");
+  assert.equal(getItemTier({ minLevel: 0 }), "I");
 });

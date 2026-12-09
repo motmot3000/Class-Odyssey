@@ -102,7 +102,11 @@ et les erreurs restent susceptibles d'évoluer pendant la bêta.
 | DELETE | `/api/console/accounts/:id/sessions` | Clé de console serveur |
 
 Les opérations du compte exigent `X-Session-Token`, hors inscription, connexion,
-configuration publique et parcours OAuth/récupération. Les routes `/api/console/*`
+configuration publique et parcours OAuth/récupération. Chaque jeton émis va avec
+un cookie `classodyssey_bind` (HttpOnly, `SameSite=Strict`, chemin `/api`) que le
+navigateur renvoie seul : un jeton copié hors de la page est refusé sans lui. Les
+sessions ouvertes avant ce cookie restent valides jusqu'à leur expiration
+(14 jours au plus). Les routes `/api/console/*`
 utilisent `X-Console-Key`, pas le déverrouillage enseignant du navigateur.
 La liste précise des contrôles est à lire dans les handlers, pas à déduire du
 seul préfixe de route.
@@ -170,6 +174,17 @@ Le port hôte est publié sur `127.0.0.1` seulement. Un reverse proxy de confian
 termine TLS ; les fichiers `deploy/vps/` illustrent le déploiement de l'auteur,
 à adapter avant réutilisation. `TRUST_PROXY=1` n'est approprié que si aucun client
 ne peut joindre l'application en contournant ce proxy.
+
+Le jeu télécharge le catalogue 3D d'exécution
+(`assets/character-stylized/catalogue.runtime.glb`, voir le
+[pipeline 3D](docs/items-3d/README.md#delivering-the-runtime-catalogue)). Son type
+`model/gltf-binary` ne figure pas parmi ceux que l'`encode` de Caddy compresse par
+défaut : les vhosts de `deploy/vps/` lui ajoutent un second `encode`, réservé
+aux `.glb`. Le serveur Node envoie en outre la copie Brotli
+`catalogue.runtime.glb.br` aux navigateurs qui l'acceptent, une fois vérifié
+qu'elle redonne le fichier courant ; Caddy la transmet telle quelle. Récupérez
+ces deux objets LFS avec les autres : sans la copie, le proxy compresse à la
+volée, moins efficacement.
 
 Avant une mise à jour : identifier le commit, sauvegarder `DATA_DIR`, vérifier
 les migrations et le retour arrière, lancer les tests et tester avec des données

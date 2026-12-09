@@ -31,10 +31,11 @@ function parseList(value) {
 function inCidr(ip, cidr) {
   if (!cidr) return true;
   const [network, bits] = cidr.split("/");
-  if (net.isIP(network) !== 4 || net.isIP(ip) !== 4 || !/^\d+$/.test(bits) || Number(bits) > 32) return false;
-  const numeric = (value) => value.split(".").reduce((sum, part) => (sum << 8) | Number(part), 0) >>> 0;
-  const mask = Number(bits) === 0 ? 0 : (0xffffffff << (32 - Number(bits))) >>> 0;
-  return (numeric(ip) & mask) === (numeric(network) & mask);
+  const family = net.isIP(network);
+  if (!family || net.isIP(ip) !== family || !/^\d+$/.test(bits ?? "") || Number(bits) > (family === 4 ? 32 : 128)) return false;
+  const subnet = new net.BlockList();
+  subnet.addSubnet(network, Number(bits), family === 4 ? "ipv4" : "ipv6");
+  return subnet.check(ip, family === 4 ? "ipv4" : "ipv6");
 }
 
 async function readBody(req) {
@@ -42,7 +43,11 @@ async function readBody(req) {
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 4096) throw new Error("payload too large");
+    if (size > 4096) {
+      const error = new Error("payload too large");
+      error.status = 413;
+      throw error;
+    }
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -62,14 +67,16 @@ export function createConsoleServer({
     throw new Error("CONSOLE_API_URL must be an HTTPS URL (HTTP is only allowed for loopback testing)");
   }
   const cidrs = parseList(allowedCidr);
-  if (cidrs.some((cidr) => !inCidr(cidr.split("/")[0], cidr))) throw new Error("CONSOLE_ALLOWED_CIDR must be a comma-separated list of valid IPv4 CIDRs");
+  if (cidrs.some((cidr) => !inCidr(cidr.split("/")[0], cidr))) throw new Error("CONSOLE_ALLOWED_CIDR must be a comma-separated list of valid IPv4 or IPv6 CIDRs");
   const extraHosts = parseList(allowedHosts).map((name) => name.toLowerCase());
   if (extraHosts.some((name) => !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name))) throw new Error("CONSOLE_ALLOWED_HOSTS must be a comma-separated list of host names");
 
-  const hosts = new Set(["localhost", "127.0.0.1", "[::1]", host, ...extraHosts]);
-  if (host === "0.0.0.0") {
+  // An IPv6 literal arrives in the Host header between brackets.
+  const hostName = (address) => (net.isIP(address) === 6 ? `[${address.toLowerCase()}]` : address);
+  const hosts = new Set(["localhost", "127.0.0.1", "[::1]", hostName(host), ...extraHosts]);
+  if (host === "0.0.0.0" || host === "::") {
     for (const addresses of Object.values(os.networkInterfaces())) {
-      for (const address of addresses || []) if (address.family === "IPv4") hosts.add(address.address);
+      for (const address of addresses || []) if (address.family === "IPv4" || host === "::") hosts.add(hostName(address.address));
     }
   }
   return http.createServer(async (req, res) => {
@@ -86,14 +93,23 @@ export function createConsoleServer({
     }
     if (assets.has(pathname) && req.method === "GET") {
       const [name, type] = assets.get(pathname);
-      const content = fs.readFileSync(path.join(root, name));
+      let content;
+      try {
+        content = fs.readFileSync(path.join(root, name));
+      } catch {
+        // A missing local asset must not take the whole console down.
+        return json(res, 500, { error: "Ressource locale introuvable" });
+      }
       res.writeHead(200, { ...NO_STORE, "Content-Type": type, "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" });
       return res.end(content);
     }
     if (!API_PATH.test(pathname)) return json(res, 404, { error: "Introuvable" });
     const allowedMethod = ["/api/overview", "/api/audit", "/api/support"].includes(pathname) ? ["GET"] : pathname.startsWith("/api/support/") ? ["PATCH"] : pathname.endsWith("/sessions") ? ["DELETE"] : ["PATCH", "DELETE"];
     if (!allowedMethod.includes(req.method)) return json(res, 405, { error: "Méthode non autorisée" });
-    if (req.method !== "GET" && (req.headers.origin !== `http://${requestHost}` || (!pathname.endsWith("/sessions") && !String(req.headers["content-type"] || "").startsWith("application/json")))) {
+    // Behind Caddy or tailscale serve the page is HTTPS while this process speaks
+    // plain HTTP: trust the proxy-declared scheme, default to http.
+    const scheme = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim().toLowerCase() === "https" ? "https" : "http";
+    if (req.method !== "GET" && (req.headers.origin !== `${scheme}://${requestHost}` || (!pathname.endsWith("/sessions") && !String(req.headers["content-type"] || "").startsWith("application/json")))) {
       return json(res, 403, { error: "Origine de la requête refusée" });
     }
     const remotePath = `/api/console${pathname.slice(4)}`;
@@ -112,6 +128,9 @@ export function createConsoleServer({
       res.writeHead(response.status, { ...NO_STORE, "Content-Type": "application/json; charset=utf-8" });
       return res.end(text);
     } catch (error) {
+      // A body the console refused is not an upstream outage: say so, or the
+      // operator chases a network problem that does not exist.
+      if (error.status) return json(res, error.status, { error: "Requête trop volumineuse" });
       console.error("Console upstream unavailable:", error.message);
       return json(res, 502, { error: "Connexion au backend impossible. Vérifier l’URL et la connexion réseau." });
     }

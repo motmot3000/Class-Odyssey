@@ -1,4 +1,4 @@
-/* Account sessions and the five-minute classroom teacher gate.
+/* Account sessions and the thirty-minute classroom teacher gate.
  * Capture the account/token before asynchronous work; never apply a late
  * response to a different session. The teacher gate is not server-side auth.
  */
@@ -7,10 +7,19 @@ import { MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from "./password-policy.mjs"
 
 // Persisted keys retain their historical prefix for existing installations.
 export const SESSION_KEY = "classquest:session";
-const UNLOCK_KEY = "classquest:adult";
+// Older versions stored the teacher grant here; it is only ever removed now.
+const LEGACY_UNLOCK_KEY = "classquest:adult";
 export const TEACHER_UNLOCK_MS = 30 * 60 * 1000;
 const PBKDF2_ROUNDS = 150_000;
+// Offline checks have no server limiter: a few misses in a row pause them.
+const OFFLINE_MISSES = 5;
+const OFFLINE_PAUSE_MS = 5 * 60 * 1000;
 let authGeneration = 0;
+// The grant lives in this page's memory only: it cannot be forged from the
+// storage panel, only a checked password opens it, and a reload asks again.
+let teacherGrant = null;
+let offlineMisses = 0;
+let offlinePausedUntil = 0;
 
 export const SESSION_ENDED = "The session ended. Sign in again.";
 
@@ -91,25 +100,26 @@ async function matchesVerifier(password, offline) {
 
 export function isAdultUnlocked() {
   const session = getSession();
-  const unlock = readStored(UNLOCK_KEY);
-  if (!session || unlock?.accountId !== session.account.id) return false;
-  const until = Number(unlock?.until);
-  if (!Number.isFinite(until)) return false;
+  if (!teacherGrant || !session || teacherGrant.accountId !== session.account.id) return false;
   const now = Date.now();
-  // Discard old eight-hour grants as well as expired grants.
-  if (until <= now || until > now + TEACHER_UNLOCK_MS) {
+  if (teacherGrant.until <= now || teacherGrant.until > now + TEACHER_UNLOCK_MS) {
     lockAdult();
     return false;
   }
   return true;
 }
 
-export const unlockUntil = () => isAdultUnlocked() ? Number(readStored(UNLOCK_KEY)?.until) : null;
-export const unlockAdult = () => {
+export const unlockUntil = () => isAdultUnlocked() ? teacherGrant.until : null;
+// Not exported: only a checked password, or the account creation that has just
+// set it, may open the gate.
+function unlockAdult() {
   const account = getAccount();
-  if (account) writeStored(UNLOCK_KEY, { accountId: account.id, until: Date.now() + TEACHER_UNLOCK_MS });
-};
-export const lockAdult = () => writeStored(UNLOCK_KEY, null);
+  teacherGrant = account ? { accountId: account.id, until: Date.now() + TEACHER_UNLOCK_MS } : null;
+}
+export function lockAdult() {
+  teacherGrant = null;
+  writeStored(LEGACY_UNLOCK_KEY, null);
+}
 
 export function validateNewPassword(next, confirmation) {
   const chosen = String(next ?? "");
@@ -201,7 +211,7 @@ export async function signInWithGoogleCode(code) {
   writeStored(SESSION_KEY, { token: payload.token, account: payload.account });
   lockAdult();
   if (payload.created === true) unlockAdult();
-  return { ok: true, account: payload.account };
+  return { ok: true, account: payload.account, created: payload.created === true };
 }
 
 export async function setupTeacherPassword(password, recovery = false) {
@@ -216,6 +226,7 @@ export async function setupTeacherPassword(password, recovery = false) {
   if (!isCurrentSession(context)) return { ok: false, stale: true, error: "The account changed while saving." };
   const session = getSession();
   writeStored(SESSION_KEY, { ...session, account: payload.account, offline: offlineVerifier });
+  unlockAdult();
   return { ok: true, account: payload.account };
 }
 
@@ -330,16 +341,31 @@ export function forgetSession(context = null) {
   return true;
 }
 
+/* A correct password opens the teacher gate. Offline it is compared with the
+ * local verifier, and a few misses in a row pause the offline checks. */
 export async function verifyPassword(password) {
   const typed = String(password ?? "");
   if (!typed) return { ok: false, error: "Type the password first." };
   const result = await callApi("session/verify", { body: { password: typed } });
   if (!isCurrentSession(result.context)) return { ok: false, stale: true, error: "The account changed while checking." };
   if (result.offline) {
-    const matches = await matchesVerifier(typed, getSession()?.offline);
+    const pause = offlinePausedUntil - Date.now();
+    if (pause > 0) return { ok: false, error: retryMessage({ retryAfter: Math.ceil(pause / 1000) }) };
+    const verifier = getSession()?.offline;
+    const matches = await matchesVerifier(typed, verifier);
     if (!isCurrentSession(result.context)) return { ok: false, stale: true, error: "The account changed while checking." };
-    if (matches) return { ok: true, offline: true };
-    return { ok: false, error: getSession()?.offline ? "Wrong password." : OFFLINE };
+    if (matches) {
+      offlineMisses = 0;
+      offlinePausedUntil = 0;
+      unlockAdult();
+      return { ok: true, offline: true };
+    }
+    if (!verifier) return { ok: false, error: OFFLINE };
+    if (++offlineMisses >= OFFLINE_MISSES) {
+      offlineMisses = 0;
+      offlinePausedUntil = Date.now() + OFFLINE_PAUSE_MS;
+    }
+    return { ok: false, error: "Wrong password." };
   }
   if (!isCurrentSession(result.context)) return { ok: false, stale: true, error: "The account changed while checking." };
   if (result.response.status === 429) return { ok: false, error: retryMessage(result.payload) };
@@ -348,6 +374,9 @@ export async function verifyPassword(password) {
     return { ok: false, error: "Wrong password." };
   }
   if (!result.response.ok) return { ok: false, error: "The server could not check the password. Try again." };
+  offlineMisses = 0;
+  offlinePausedUntil = 0;
+  unlockAdult();
   return { ok: true };
 }
 
@@ -365,5 +394,6 @@ export async function changePassword(current, next) {
   if (!isCurrentSession(result.context)) return { ok: false, stale: true, error: "The account changed while saving." };
   const currentSession = getSession();
   if (currentSession) writeStored(SESSION_KEY, { ...currentSession, offline });
+  unlockAdult();
   return { ok: true };
 }

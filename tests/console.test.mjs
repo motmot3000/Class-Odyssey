@@ -29,7 +29,14 @@ test("the local console controls real accounts without exposing credentials", as
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
   const post = (url, body) => fetch(`${remote}${url}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const signup = await (await post("/api/accounts", { username: "teacher.one", displayName: "Classe Une", email: "one@example.test", password: "teacher-secret", termsAccepted: true })).json();
+  // A session is its token plus the HttpOnly bind cookie issued with it.
+  const sessionHeaders = async (response) => {
+    const bind = response.headers.getSetCookie().find((value) => value.startsWith("classodyssey_bind="));
+    return { "X-Session-Token": (await response.json()).token, Cookie: bind.split(";")[0] };
+  };
+  const signupResponse = await post("/api/accounts", { username: "teacher.one", displayName: "Classe Une", email: "one@example.test", password: "teacher-secret", termsAccepted: true });
+  const signup = await signupResponse.clone().json();
+  const signupSession = await sessionHeaders(signupResponse);
   const id = signup.account.id;
   fs.writeFileSync(path.join(dataDir, "support-messages.json"), JSON.stringify({ messages: [{ id: "0123456789abcdef", at: "2026-09-24T18:00:00.000Z", status: "open", note: "", accountId: id, username: "teacher.one", displayName: "Classe Une", email: "one@example.test", category: "bug", subject: "Un souci", message: "Besoin d’aide" }] }));
   const founder = await (await post("/api/session", { username: "founder.test", password: "founder-secret" })).json();
@@ -69,14 +76,16 @@ test("the local console controls real accounts without exposing credentials", as
 
   assert.equal((await call(`/api/accounts/${id}`, "PATCH", { role: "admin" })).status, 400);
   assert.equal((await call(`/api/accounts/${id}`, "PATCH", { displayName: "Nouvelle classe", moderationNote: "À suivre" })).status, 200);
+  assert.equal((await fetch(`${remote}/api/session`, { headers: signupSession })).status, 200);
   assert.equal((await call(`/api/accounts/${id}`, "PATCH", { status: "suspended" })).status, 200);
-  assert.equal((await fetch(`${remote}/api/session`, { headers: { "X-Session-Token": signup.token } })).status, 401);
+  assert.equal((await fetch(`${remote}/api/session`, { headers: signupSession })).status, 401);
   assert.equal((await post("/api/session", { username: "teacher.one", password: "teacher-secret" })).status, 401);
   assert.equal((await call(`/api/accounts/${id}`, "PATCH", { status: "active" })).status, 200);
-  const relog = await (await post("/api/session", { username: "teacher.one", password: "teacher-secret" })).json();
-  assert.ok(relog.token);
+  const relog = await sessionHeaders(await post("/api/session", { username: "teacher.one", password: "teacher-secret" }));
+  assert.ok(relog["X-Session-Token"]);
+  assert.equal((await fetch(`${remote}/api/session`, { headers: relog })).status, 200);
   assert.equal((await call(`/api/accounts/${id}/sessions`, "DELETE")).status, 200);
-  assert.equal((await fetch(`${remote}/api/session`, { headers: { "X-Session-Token": relog.token } })).status, 401);
+  assert.equal((await fetch(`${remote}/api/session`, { headers: relog })).status, 401);
   assert.equal((await call(`/api/accounts/${id}`, "DELETE", { confirmUsername: "wrong" })).status, 400);
   assert.equal((await call(`/api/accounts/${id}`, "DELETE", { confirmUsername: "teacher.one" })).status, 200);
   assert.equal(fs.existsSync(path.join(dataDir, "accounts", id)), false);
@@ -123,14 +132,35 @@ test("the console accepts configured host names and several client ranges", asyn
   const common = { apiUrl: remote, key: KEY };
   assert.throws(() => createConsoleServer({ ...common, allowedCidr: "100.64.0.10/32,nope" }), /CONSOLE_ALLOWED_CIDR/);
   assert.throws(() => createConsoleServer({ ...common, allowedHosts: "bad host" }), /CONSOLE_ALLOWED_HOSTS/);
+  // Tailscale and many school networks hand out IPv6 addresses.
+  assert.doesNotThrow(() => createConsoleServer({ ...common, allowedCidr: "fd7a:115c:a1e0::/48, 100.64.0.0/10" }));
+  assert.throws(() => createConsoleServer({ ...common, allowedCidr: "fd7a:115c:a1e0::/129" }), /CONSOLE_ALLOWED_CIDR/);
 
   const external = Object.values(os.networkInterfaces()).flat().find((address) => address && address.family === "IPv4" && !address.internal)?.address;
   await t.test("a client outside every listed range is refused", { skip: !external && "no non-loopback IPv4 address" }, async (sub) => {
     const listed = createConsoleServer({ ...common, host: "0.0.0.0", allowedCidr: `203.0.113.7/32, ${external}/32` });
     const unlisted = createConsoleServer({ ...common, host: "0.0.0.0", allowedCidr: "203.0.113.7/32, 198.51.100.0/24" });
     const open = async (server) => {
-      await new Promise((resolve) => server.listen(0, "0.0.0.0", resolve));
+      // Bind the one interface the assertion talks to, not every interface of
+      // the machine: the admin console has no business listening wider.
+      await new Promise((resolve) => server.listen(0, external, resolve));
       return `http://${external}:${server.address().port}`;
+    };
+    sub.after(async () => {
+      await new Promise((resolve) => listed.close(resolve));
+      await new Promise((resolve) => unlisted.close(resolve));
+    });
+    assert.equal(await status(await open(listed), {}), 200);
+    assert.equal(await status(await open(unlisted), {}), 403);
+  });
+
+  const external6 = Object.values(os.networkInterfaces()).flat().find((address) => address && address.family === "IPv6" && !address.internal && !address.address.startsWith("fe80"))?.address;
+  await t.test("an IPv6 client is matched against IPv6 ranges and its bracketed Host", { skip: !external6 && "no global IPv6 address" }, async (sub) => {
+    const listed = createConsoleServer({ ...common, host: external6, allowedCidr: `${external6}/128` });
+    const unlisted = createConsoleServer({ ...common, host: external6, allowedCidr: "fd00:dead:beef::/48" });
+    const open = async (server) => {
+      await new Promise((resolve) => server.listen(0, external6, resolve));
+      return `http://[${external6}]:${server.address().port}`;
     };
     sub.after(async () => {
       await new Promise((resolve) => listed.close(resolve));

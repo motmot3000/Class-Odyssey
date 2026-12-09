@@ -13,6 +13,9 @@ const MAX_DISPLAY_NAME_LENGTH = 60;
 const MAX_CLASS_NAME_LENGTH = 80;
 const MAX_EMAIL_LENGTH = 160;
 const SESSION_TTL_SECONDS = 14 * 24 * 60 * 60;
+// Every authenticated request parses the session file: its size is the cost, so
+// one account may hold only a handful of live tokens.
+const MAX_SESSIONS_PER_ACCOUNT = 10;
 const DEFAULT_MAX_BACKUPS = 60;
 // A real classroom state is far smaller; these caps bound the disk a single
 // account can use without limiting how many accounts exist.
@@ -41,8 +44,18 @@ export function settingsWithDefaults(settings) {
   };
 }
 
+// Two spellings of the same address must reach the same account: NFKC folds
+// full-width and compatibility forms, and the invisible characters a copy and
+// paste leaves behind are dropped before any comparison or storage.
+const INVISIBLE_IDENTITY_CHARS = /[\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]/g;
+function normalizeIdentity(value) {
+  return String(value ?? "").normalize("NFKC").replace(INVISIBLE_IDENTITY_CHARS, "").trim();
+}
+const normalizeUsername = (username) => normalizeIdentity(username).toLowerCase();
+const normalizeEmail = (email) => normalizeIdentity(email).toLowerCase();
+
 function emailProblem(email) {
-  const value = String(email || "").trim();
+  const value = normalizeEmail(email);
   if (!value) return "an email address is required";
   if (value.length > MAX_EMAIL_LENGTH) return "the email address is too long";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return "the email address is not valid";
@@ -94,13 +107,22 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     }
   }
 
+  /* Newest first. The name carries a millisecond timestamp, but two writes in
+   * the same millisecond are ordered by a random suffix, so sorting by name
+   * could restore an older snapshot and prune the newest one. The mtime is
+   * monotonic; the name only breaks exact ties. */
   function backupFiles(directory, prefix = "state-") {
     if (!fs.existsSync(directory)) return [];
     return fs.readdirSync(directory)
       .filter((name) => name.startsWith(prefix) && name.endsWith(".json"))
-      .sort()
-      .reverse()
-      .map((name) => path.join(directory, name));
+      .map((name) => {
+        const file = path.join(directory, name);
+        let mtime = 0;
+        try { mtime = fs.statSync(file).mtimeMs; } catch { /* keep 0 */ }
+        return { file, name, mtime };
+      })
+      .sort((left, right) => right.mtime - left.mtime || right.name.localeCompare(left.name))
+      .map((entry) => entry.file);
   }
 
   function timestampedName(prefix) {
@@ -124,7 +146,10 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     }
   }
 
-  const normalizeUsername = (username) => String(username || "").trim().toLowerCase();
+  // The founder name is reserved: it identifies the operator account, so it
+  // must not be handed to a later sign-up once the account has been renamed.
+  const isFounderUsername = (username) =>
+    Boolean(founderUsername) && normalizeUsername(username) === normalizeUsername(founderUsername);
 
   function usernameProblem(username) {
     return /^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)
@@ -216,17 +241,25 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     }
   }
 
-  const findByUsername = (index, username) =>
-    Object.values(index.accounts).find((account) => account.username === username) || null;
+  const findByUsername = (index, username) => {
+    const wanted = normalizeUsername(username);
+    return Object.values(index.accounts).find((account) => normalizeUsername(account.username) === wanted) || null;
+  };
 
-  const findByEmail = (index, email) =>
-    Object.values(index.accounts).find((account) => String(account.email || "").trim().toLowerCase() === String(email || "").trim().toLowerCase()) || null;
+  // An account without an address (the founder seeded from the environment) is
+  // never the answer: an empty query used to match it, so a reset request with
+  // no email addressed the admin account.
+  const findByEmail = (index, email) => {
+    const wanted = normalizeEmail(email);
+    if (!wanted) return null;
+    return Object.values(index.accounts).find((account) => normalizeEmail(account.email) === wanted) || null;
+  };
 
   // Accounts identify themselves by email; the username used for storage and
   // state folders is derived once from the address so users type only the
   // email and a password.
   function usernameFromEmail(email) {
-    const local = String(email || "").split("@")[0].toLowerCase()
+    const local = normalizeEmail(email).split("@")[0]
       .replace(/[^a-z0-9._-]/g, "_")
       .replace(/^[._-]+/, "")
       .replace(/[._-]+$/, "");
@@ -241,8 +274,10 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     if (!isStateDocument(state)) {
       throw new Error("not a Class Odyssey state");
     }
-    const revision = Number.isSafeInteger(state.revision) && state.revision >= 0 ? state.revision : 0;
-    return { ...state, revision };
+    // A revision must stay exactly representable: past 2^53 the next increment
+    // would read back as 0 and a stale client could then overwrite the state.
+    const raw = Number.isSafeInteger(state.revision) && state.revision >= 0 ? state.revision : 0;
+    return { ...state, revision: Math.min(raw, Number.MAX_SAFE_INTEGER - 1) };
   }
 
   function readState(directory) {
@@ -254,12 +289,18 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
         // Fall through to this account's backups.
       }
     }
-    for (const backup of backupFiles(path.join(directory, "backups"))) {
+    const backups = backupFiles(path.join(directory, "backups"));
+    for (const [index, backup] of backups.entries()) {
       try {
+        console.warn(`Recovered classroom state from backup ${path.basename(backup)} (state.json unusable)`);
         return parseStateFile(backup);
       } catch {
         // Try the next older backup.
       }
+      if (index === backups.length - 1) console.error(`No usable classroom state in ${directory}`);
+    }
+    if (!backups.length && fs.existsSync(path.join(directory, "state.json"))) {
+      console.error(`Classroom state is unreadable and has no backup in ${directory}`);
     }
     return null;
   }
@@ -269,36 +310,67 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     const stateFile = path.join(directory, "state.json");
     ensureDir(backupDir);
     if (backup && fs.existsSync(stateFile)) {
-      fs.copyFileSync(stateFile, path.join(backupDir, timestampedName("state-")));
+      // Never archive a file that is not a valid state: a corrupted state.json
+      // would otherwise be copied on every failed write.
+      let usable = false;
+      try { parseStateFile(stateFile); usable = true; } catch { usable = false; }
+      if (usable) fs.copyFileSync(stateFile, path.join(backupDir, timestampedName("state-")));
     }
-    writeJsonAtomic(stateFile, state);
-    if (backup) pruneBackups(backupDir, "state-");
+    try {
+      writeJsonAtomic(stateFile, state);
+    } finally {
+      // The cap must hold even when the write fails: a failing client could
+      // otherwise grow the backup folder without bound.
+      if (backup) pruneBackups(backupDir, "state-");
+    }
   }
 
-  function createAccountWithState(index, account, state = emptyState()) {
+  /* Every account-index mutation must run here, after the last await of the
+   * request. Reading the index before an await and writing it afterwards would
+   * replace the whole file with a stale copy: a concurrent sign-up disappears,
+   * a suspension is undone and a revoked token comes back. The read and the
+   * write happen without an await in between, so no other request can slip in. */
+  function updateAccounts(mutate, options) {
+    const index = readAccounts();
+    const before = JSON.stringify(index);
+    const result = mutate(index);
+    // A refused or no-op mutation must not rewrite the file and burn a backup:
+    // a signed-in client could otherwise turn every 400 into a disk write.
+    if (JSON.stringify(index) !== before) writeAccounts(index, options);
+    return result;
+  }
+
+  function createAccountWithState(account, state = emptyState()) {
     const directory = accountDirectory(account.id);
     if (fs.existsSync(directory)) throw new Error("account directory already exists");
     ensureDir(path.join(directory, "backups"));
     try {
       writeState(directory, state, { backup: false });
-      writeAccounts({ accounts: { ...index.accounts, [account.id]: account } });
+      const conflict = updateAccounts((index) => {
+        if (findByUsername(index, account.username) || findByEmail(index, account.email)) return true;
+        index.accounts[account.id] = account;
+        return false;
+      });
+      if (conflict) {
+        fs.rmSync(directory, { recursive: true, force: true });
+        return false;
+      }
+      return true;
     } catch (error) {
       if (!readAccounts().accounts[account.id]) fs.rmSync(directory, { recursive: true, force: true });
       throw error;
     }
   }
 
-  function deleteAccount(index, accountId) {
-    const next = { accounts: { ...index.accounts } };
-    delete next.accounts[accountId];
+  function deleteAccount(accountId) {
     // Commit the deletion before removing files: an interrupted cleanup cannot
     // make a removed account usable again through a live session.
-    writeAccounts(next, { backup: false });
+    updateAccounts((index) => { delete index.accounts[accountId]; }, { backup: false });
     revokeAccountTokens(accountId);
     // Old account-index snapshots include the removed account's personal data.
     for (const file of backupFiles(accountBackupsDir, "accounts-")) fs.rmSync(file);
     fs.rmSync(accountDirectory(accountId), { recursive: true, force: true });
-    writeAccounts(next);
+    updateAccounts(() => {}, {});
   }
 
   function bootstrapAccounts() {
@@ -306,14 +378,19 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
       const needsRestore = !validAccountsIndex(readJsonFile(accountsFile));
       const index = readAccounts();
       const founder = normalizeUsername(founderUsername);
+      // The admin role is anchored on the account, not on a name: a teacher can
+      // change the email, which rewrites the username, and the freed name must
+      // never grant admin to whoever registers it next.
+      const hasFounder = Object.values(index.accounts).some((account) => account.founder === true);
       let changed = false;
       for (const [id, account] of Object.entries(index.accounts)) {
-        const role = founder && account.username === founder ? "admin" : (account.role || "teacher");
+        const isFounder = account.founder === true || (!hasFounder && Boolean(founder) && account.username === founder);
+        const role = isFounder ? "admin" : (account.role || "teacher");
         const email = typeof account.email === "string" ? account.email : "";
         // Backfill settings and email on legacy accounts without touching data.
         const settings = account.settings === undefined ? settingsWithDefaults(null) : account.settings;
-        if (role !== account.role || email !== account.email || settings !== account.settings) {
-          index.accounts[id] = { ...account, role, email, settings };
+        if (role !== account.role || email !== account.email || settings !== account.settings || (isFounder && !account.founder)) {
+          index.accounts[id] = { ...account, role, email, settings, ...(isFounder ? { founder: true } : {}) };
           changed = true;
         }
       }
@@ -333,7 +410,18 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     ensureDir(path.join(directory, "backups"));
     const legacyState = path.join(dataDir, "state.json");
     try {
-      const state = fs.existsSync(legacyState) ? parseStateFile(legacyState) : emptyState();
+      let state = emptyState();
+      if (fs.existsSync(legacyState)) {
+        try {
+          state = parseStateFile(legacyState);
+        } catch (error) {
+          // A corrupt legacy file must not make every start fail: keep it
+          // aside so the operator can inspect it.
+          const aside = path.join(dataDir, `state.json.unusable-${Date.now()}`);
+          try { fs.renameSync(legacyState, aside); } catch { /* keep going */ }
+          console.error(`Legacy classroom state is unusable (${error.message}); kept as ${path.basename(aside)}`);
+        }
+      }
       writeState(directory, state, { backup: false });
       // accounts.json is the initialization commit point.
       writeAccounts({ accounts: { [account.id]: account } }, { backup: false });
@@ -367,18 +455,44 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
       && Number(session.expiresAt) > now));
   }
 
+  /* Every authenticated request parses this file, so it must not grow without
+   * bound: one account keeps at most MAX_SESSIONS_PER_ACCOUNT live tokens, the
+   * oldest going first. A teacher who signs in on every device still fits. */
+  function capAccountSessions(sessions, accountId, keepKey = null) {
+    const mine = Object.entries(sessions)
+      .filter(([key, session]) => session.accountId === accountId && key !== keepKey)
+      .sort((a, b) => Date.parse(a[1].createdAt || 0) - Date.parse(b[1].createdAt || 0));
+    const excess = mine.length - (MAX_SESSIONS_PER_ACCOUNT - (keepKey ? 1 : 0));
+    for (let index = 0; index < excess; index += 1) delete sessions[mine[index][0]];
+  }
+
+  /* The token goes to the page; `bind` goes to an HttpOnly cookie that scripts
+   * cannot read. A token copied out of the page is refused without it. */
   function issueToken(accountId, method = "password") {
     const token = crypto.randomBytes(32).toString("base64url");
+    const bind = crypto.randomBytes(32).toString("base64url");
     const now = Math.floor(Date.now() / 1000);
     const sessions = liveSessions();
-    sessions[tokenKey(token)] = {
+    const key = tokenKey(token);
+    sessions[key] = {
       accountId,
       authMethod: method,
+      bindHash: tokenKey(bind),
       createdAt: new Date().toISOString(),
       expiresAt: now + SESSION_TTL_SECONDS
     };
+    capAccountSessions(sessions, accountId, key);
     writeSessions(sessions);
-    return token;
+    return { token, bind };
+  }
+
+  // Sessions created before the cookie existed have no bindHash: they stay
+  // valid until their own expiry, at most SESSION_TTL_SECONDS.
+  function bindMatches(session, bind) {
+    if (typeof session.bindHash !== "string") return true;
+    const expected = Buffer.from(session.bindHash, "hex");
+    const actual = Buffer.from(tokenKey(bind || ""), "hex");
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
   }
 
   function revokeToken(token) {
@@ -396,10 +510,10 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     writeSessions(sessions);
   }
 
-  function sessionFor(token) {
+  function sessionFor(token, bind = "") {
     if (!token) return null;
     const session = liveSessions()[tokenKey(token)];
-    if (!session) return null;
+    if (!session || !bindMatches(session, bind)) return null;
     const account = readAccounts().accounts[session.accountId];
     return account && account.status !== "suspended" ? { account, token, authMethod: session.authMethod || "password", createdAt: session.createdAt } : null;
   }
@@ -431,6 +545,7 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     accountDirectory,
     readAccounts,
     writeAccounts,
+    updateAccounts,
     createAccountWithState,
     deleteAccount,
     writeState,
@@ -438,7 +553,10 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     findByUsername,
     findByEmail,
     usernameFromEmail,
+    normalizeIdentity,
     normalizeUsername,
+    normalizeEmail,
+    isFounderUsername,
     usernameProblem,
     passwordProblem,
     passwordMatches,
@@ -456,6 +574,6 @@ export function createApi({ dataDir, founderUsername, founderPassword, maxBackup
     emailProblem,
     emptyState,
     ensureDir,
-    limits: { MAX_DISPLAY_NAME_LENGTH, MAX_CLASS_NAME_LENGTH, MAX_EMAIL_LENGTH, MAX_STATE_BYTES }
+    limits: { MAX_DISPLAY_NAME_LENGTH, MAX_CLASS_NAME_LENGTH, MAX_EMAIL_LENGTH, MAX_STATE_BYTES, SESSION_TTL_SECONDS }
   };
 }

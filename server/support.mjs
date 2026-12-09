@@ -12,7 +12,7 @@ const MAX_SUBJECT_LENGTH = 120;
 const MAX_KEPT = 500;
 const MAX_NOTE_LENGTH = 500;
 const STATUSES = ["open", "read", "done"];
-const UNSAFE_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const UNSAFE_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 export const supportLimits = Object.freeze({ MAX_MESSAGE_LENGTH, MAX_SUBJECT_LENGTH, MAX_NOTE_LENGTH });
 

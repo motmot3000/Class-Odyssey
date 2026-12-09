@@ -23,6 +23,7 @@ const TYPE_LABEL = {
   hat: () => t("modal.type.hat"),
   weapon: () => t("modal.type.weapon"),
   shield: () => t("modal.type.shield"),
+  shoes: () => t("modal.type.shoes"),
   hair: () => t("modal.type.hair"),
   hairColor: () => t("modal.type.hairColor"),
   eyeColor: () => t("modal.type.eyeColor"),

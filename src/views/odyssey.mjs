@@ -2,7 +2,7 @@
  * the domain enforces purchases, and the runtime owns the shared 3D canvas.
  */
 
-import { HATS, HAIRS, SKINS, HAIR_COLORS, EYE_COLORS, ACCESSORIES, PETS, SKIN_TONES, WEAPONS, SHIELDS, cosmeticField, getShopItem, getShopItems, xpProgress, isEliminated, getNextReward, rankPupils } from "../domain.mjs";
+import { HATS, HAIRS, SKINS, HAIR_COLORS, EYE_COLORS, ACCESSORIES, PETS, SKIN_TONES, WEAPONS, SHIELDS, SHOES, cosmeticField, getShopItem, getShopItems, xpProgress, isEliminated, getNextReward, rankPupils } from "../domain.mjs";
 import { escapeHtml, translateReward, renderCustomOrders, renderLevel, renderTitle, renderTitleBackdrop, titleBackdropAttributes } from "../ui.mjs";
 import { renderShop } from "./shop.mjs";
 import { BRAND } from "../brand.mjs";
@@ -80,12 +80,13 @@ export function cosmeticChangesFromDraft(draft = {}) {
     ...(draft.hat ? { hat: draft.hat } : {}),
     ...(draft.weapon ? { weapon: draft.weapon } : {}),
     ...(draft.shield ? { shield: draft.shield } : {}),
+    ...(draft.shoes ? { shoes: draft.shoes } : {}),
     ...(draft.hair ? { hair: draft.hair } : {}),
     ...(draft.hairColor ? { hairColor: draft.hairColor } : {}),
     ...(draft.eyeColor ? { eyeColor: draft.eyeColor } : {}),
     ...(draft.accessory ? { accessory: draft.accessory } : {}),
     ...(draft.pet ? { pet: draft.pet } : {}),
-    ...(draft.skinTone ? { skinTone: draft.skinTone } : {})
+    ...(draft.skinTone ? { tone: draft.skinTone } : {})
   };
 }
 
@@ -190,7 +191,7 @@ function renderLayoutSwitch(layout) {
 
 function renderPupilHit(pupil, selected, { student = false, selecting = false } = {}) {
   const pick = student && !selecting;
-  return `<button class="card-hit" type="button" data-action="${pick ? 'student-pick' : 'toggle-pupil'}" data-pupil-id="${escapeHtml(pupil.id)}" ${pick ? '' : `aria-pressed="${selected}"`} aria-label="${t(pick ? 'student.openHero' : 'board.select', { name: escapeHtml(pupil.name) })}"></button>`;
+  return `<button class="card-hit" type="button" data-drag-scroll data-action="${pick ? 'student-pick' : 'toggle-pupil'}" data-pupil-id="${escapeHtml(pupil.id)}" ${pick ? '' : `aria-pressed="${selected}"`} aria-label="${t(pick ? 'student.openHero' : 'board.select', { name: escapeHtml(pupil.name) })}"></button>`;
 }
 
 function renderPupilHearts(pupil) {
@@ -352,7 +353,11 @@ export function renderOdysseyStudent({ classroom, ui, pupil, classView = false, 
               <p class="atelier-sub">${classView ? t('class.hint') : `${t("odyssey.studentSpace")} · ${t("student.tapName")}`}</p>
             </div>
             <div class="picker-tools">
-              <span class="picker-count">${t("class.heroCount", { count: classroom.pupils.length })}</span>
+              <span class="picker-count">${query
+                ? t("board.match", { shown: pupils.length, total: classroom.pupils.length, query: escapeHtml(ui.query.trim()) })
+                : classroom.pupils.length === 1
+                  ? t("class.heroCount.one")
+                  : t("class.heroCount", { count: classroom.pupils.length })}</span>
               ${renderLayoutSwitch(layout)}
               <label class="search">${ico("search")}<input type="search" id="roster-search" data-action="search" value="${escapeHtml(ui.query || "")}" placeholder="${t("student.findName")}" aria-label="${t("student.findName")}" autocomplete="off" /></label>
             </div>
@@ -437,6 +442,7 @@ export function renderOdysseyPersonalize(pupil, ui) {
           ${section(t("app.gear.accessory"), ACCESSORIES, "accessory")}
           ${section(t("app.gear.weapon"), WEAPONS, "weapon")}
           ${section(t("app.gear.shield"), SHIELDS, "shield")}
+          ${section(t("app.gear.shoes"), SHOES, "shoes")}
           ${section(t("app.gear.pet"), PETS, "pet")}
           ${section(t("app.gear.skin"), SKIN_TONES, "skinTone")}
 

@@ -83,6 +83,7 @@ const dict = {
     "console.target.selected": "Sélectionnés",
     "console.target.whole": "Toute la classe",
     "console.target.everyone": "Tout le monde dans {name} — {count} héros.",
+    "console.target.everyone.one": "Tout le monde dans {name} — 1 héros.",
     "console.target.tap": "Touche des héros sur le plateau pour choisir qui reçoit la récompense.",
     "console.target.noClass": "Créez d'abord une classe pour pouvoir créer vos élèves.",
     "console.target.selectAll": "Tout sélectionner",
@@ -254,7 +255,7 @@ const dict = {
     "domain.honor-knight.description": "Armure bleue de chevalier, ornée d'or, avec des jambières complètes.",
     "domain.honor-knight.reward": "Armure de chevalier",
     "domain.cartographer.name": "Cartographe",
-    "domain.cartographer.description": "Manteau d'explorateur avec un étui à cartes, une boussole et une longue-vue.",
+    "domain.cartographer.description": "Manteau d'explorateur avec une sacoche à cartes, une boussole et une longue-vue.",
     "domain.cartographer.reward": "Tenue de cartographe",
     "domain.healer.name": "Guérisseur",
     "domain.healer.description": "Robe blanche avec un tabard turquoise, une capuche et des potions de soin.",
@@ -299,6 +300,8 @@ const dict = {
     "domain.steel-helm.description": "Casque de chevalier en acier à cornes.",
     "domain.classy-hat.name": "Chapeau chic",
     "domain.classy-hat.description": "Un haut-de-forme noir raffiné.",
+    "domain.santa-hat.name": "Bonnet de Père Noël",
+    "domain.santa-hat.description": "Un bonnet rouge tout doux, avec de la fourrure blanche, un pompon et du houx.",
     "domain.no-weapon.name": "Mains nues",
     "domain.no-weapon.description": "Prêt pour l'aventure.",
     "domain.short.name": "Cheveux courts",
@@ -356,7 +359,7 @@ const dict = {
     "app.selected": "{n} sélectionné(s)",
     "app.controls": "Ouvrir les contrôles",
     "app.labs": "Ateliers 3D",
-    "app.conflict.title": "Synchronisation en pause",
+    "app.conflict.title": "Synchronisation en pause\u00a0:",
     "app.conflict.body": "un autre appareil a enregistré des données plus récentes. Tes modifications locales sont toujours sur cet appareil.",
     "app.conflict.export": "Exporter une copie locale",
     "app.conflict.load": "Charger la copie du serveur",
@@ -370,6 +373,7 @@ const dict = {
     "app.aria.hp": "{hp} sur {maxHp} points de vie",
     "app.aria.xp": "{current} sur {needed} XP",
     "app.aria.coins": "{amount} pièces",
+    "app.aria.coins.one": "1 pièce",
     "app.aria.level": "Niveau {level}",
     "app.aria.out": "Plus de PV",
     "app.aria.custom": "Commandes personnalisées",
@@ -489,6 +493,7 @@ const dict = {
     "console.target.selected": "Selected",
     "console.target.whole": "Whole class",
     "console.target.everyone": "Everyone in {name} — {count} heroes.",
+    "console.target.everyone.one": "Everyone in {name} — 1 hero.",
     "console.target.tap": "Tap heroes on the board to choose who gets the reward.",
     "console.target.noClass": "Create a class first, then add your pupils.",
     "console.target.selectAll": "Select all",
@@ -638,7 +643,7 @@ const dict = {
     "app.selected": "{n} selected",
     "app.controls": "Open controls",
     "app.labs": "3D workshops",
-    "app.conflict.title": "Sync paused",
+    "app.conflict.title": "Sync paused:",
     "app.conflict.body": "another device saved newer data. Your local changes are still on this device.",
     "app.conflict.export": "Export local copy",
     "app.conflict.load": "Load server copy",
@@ -652,6 +657,7 @@ const dict = {
     "app.aria.hp": "{hp} of {maxHp} hit points",
     "app.aria.xp": "{current} of {needed} XP",
     "app.aria.coins": "{amount} coins",
+    "app.aria.coins.one": "1 coin",
     "app.aria.level": "Level {level}",
     "app.aria.out": "Out of HP",
     "app.aria.custom": "Custom orders",
@@ -712,6 +718,8 @@ const dict = {
     "domain.steel-helm.description": "Horned steel knight helmet.",
     "domain.classy-hat.name": "Classy Hat",
     "domain.classy-hat.description": "A refined black top hat.",
+    "domain.santa-hat.name": "Santa Hat",
+    "domain.santa-hat.description": "A cosy red Santa hat with white fur, a pompom and holly.",
     "domain.no-weapon.name": "Empty Hands",
     "domain.no-weapon.description": "Ready for adventure.",
     "domain.short.name": "Short Hair",
@@ -819,9 +827,15 @@ export function setLang(next) {
 }
 
 export function initLanguage() {
-  let initial = "fr";
-  try { initial = localStorage.getItem(LANGUAGE_KEY) || document.documentElement.lang || initial; } catch { /* storage unavailable */ }
-  setLang(initial);
+  // A first visit has no stored choice: the browser language decides, instead
+  // of the lang="fr" baked into the page for French readers. Blocked storage
+  // only loses the stored choice, not the browser language.
+  const nav = typeof navigator === "undefined" ? "" : String(navigator.language || "").toLowerCase();
+  const fromBrowser = nav ? (nav.startsWith("fr") ? "fr" : "en") : "";
+  let stored = null;
+  try { stored = localStorage.getItem(LANGUAGE_KEY); } catch { /* storage unavailable */ }
+  const page = typeof document === "undefined" ? "" : document.documentElement.lang;
+  setLang(stored || fromBrowser || page || "fr");
 }
 
 export function getLang() {

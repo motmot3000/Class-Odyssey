@@ -3,6 +3,7 @@
  */
 
 import { getNextReward, getRewardsForLevel, xpProgress } from "../domain.mjs";
+import { MAX_NAME_LENGTH } from "../state-schema.mjs";
 import { baseStageAttributes as heroStageAttributes } from "../characters.mjs";
 import { renderEquippedCharacter as renderHero } from "../equipment-previews.mjs";
 import { escapeHtml, gearOf, icon, renderCustomOrders, renderHearts, renderLevel, renderMoney, translateReward } from "../ui.mjs";
@@ -110,7 +111,9 @@ function renderTarget(classroom, ui, targets) {
   const names = classroom.pupils.filter((pupil) => targets.includes(pupil.id)).map((pupil) => pupil.name);
 
   const summary = allSelected
-    ? t("console.target.everyone", { name: escapeHtml(classroom.name), count: classroom.pupils.length })
+    ? classroom.pupils.length === 1
+      ? t("console.target.everyone.one", { name: escapeHtml(classroom.name) })
+      : t("console.target.everyone", { name: escapeHtml(classroom.name), count: classroom.pupils.length })
     : names.length
       ? escapeHtml(names.join(", "))
       : t("console.target.tap");
@@ -125,8 +128,10 @@ function renderTarget(classroom, ui, targets) {
         <button class="btn btn-sm" type="button" data-action="clear-selection" ${targets.length ? "" : "disabled"}>${t("console.target.clear")}</button>
       </div>
       <label class="field teacher-target"><span>${t('console.target.choose')}</span><select id="teacher-target" data-action="teacher-target">
-        <option value="">${t('console.target.none')}</option>
-        ${classroom.pupils.map(pupil=>`<option value="${escapeHtml(pupil.id)}" ${targets.includes(pupil.id)&&!allSelected?'selected':''}>${escapeHtml(pupil.name)}</option>`).join('')}
+        <option value="" ${targets.length ? '' : 'selected'}>${t('console.target.none')}</option>
+        <option value="*" ${allSelected ? 'selected' : ''}>${t('console.target.whole')}</option>
+        ${!allSelected && targets.length > 1 ? `<option value="" disabled selected>${t('notice.heroes', { count: targets.length })}</option>` : ''}
+        ${classroom.pupils.map(pupil=>`<option value="${escapeHtml(pupil.id)}" ${!allSelected && targets.length === 1 && targets[0] === pupil.id ? 'selected' : ''}>${escapeHtml(pupil.name)}</option>`).join('')}
       </select></label>
       <p class="target-names">${summary}</p>
     </section>
@@ -141,7 +146,7 @@ function renderAward(ui, targets) {
       <h3 class="section-label">${t("console.award.experience")}</h3>
       <div class="award-grid">
         ${XP_PRESETS.map((amount) => `
-          <button class="award-btn" type="button" data-action="award-xp" data-amount="${amount}" ${off}>
+          <button class="award-btn" type="button" data-action="award-xp" data-amount="${amount}" aria-label="+${amount} ${t("console.award.experience")}" ${off}>
             <strong>+${amount}</strong>
           </button>
         `).join("")}
@@ -149,7 +154,7 @@ function renderAward(ui, targets) {
       <form class="stepper-row stepper-xp" data-action="custom-xp">
         <div class="stepper">
           <button class="stepper-btn" type="button" data-action="step" data-field="xp-amount" data-step="-50" aria-label="${t("console.award.lowerXp")}">${icon("minus")}</button>
-          <input id="xp-amount" name="amount" type="number" min="1" step="1" value="${ui.xpAmount}" aria-label="${t("console.award.customXp")}" />
+          <input id="xp-amount" name="amount" type="number" min="1" step="1" required value="${ui.xpAmount}" aria-label="${t("console.award.customXp")}" />
           <button class="stepper-btn" type="button" data-action="step" data-field="xp-amount" data-step="50" aria-label="${t("console.award.raiseXp")}">${icon("plus")}</button>
         </div>
         <button class="btn btn-primary" type="submit" ${off}>${t("console.award.giveXp")}</button>
@@ -165,11 +170,11 @@ function renderAward(ui, targets) {
       <h3 class="section-label">${t("console.award.coins")}</h3>
       <form class="coin-row" data-action="custom-money">
         ${COIN_PRESETS.map((amount) => `
-          <button class="btn btn-coin" type="button" data-action="award-money" data-amount="${amount}" ${off}>+${amount}</button>
+          <button class="btn btn-coin" type="button" data-action="award-money" data-amount="${amount}" aria-label="+${amount} ${t("console.award.coins")}" ${off}>+${amount}</button>
         `).join("")}
         <div class="stepper">
           <button class="stepper-btn" type="button" data-action="step" data-field="coin-amount" data-step="-10" aria-label="${t("console.award.lowerCoin")}">${icon("minus")}</button>
-          <input id="coin-amount" name="amount" type="number" min="1" step="1" value="${ui.coinAmount}" aria-label="${t("console.award.customCoin")}" />
+          <input id="coin-amount" name="amount" type="number" min="1" step="1" required value="${ui.coinAmount}" aria-label="${t("console.award.customCoin")}" />
           <button class="stepper-btn" type="button" data-action="step" data-field="coin-amount" data-step="10" aria-label="${t("console.award.raiseCoin")}">${icon("plus")}</button>
         </div>
         <button class="btn btn-primary" type="submit" ${off}>${t("console.award.giveCoins")}</button>
@@ -230,7 +235,7 @@ function renderHeroPanel(pupil, ui, open) {
       </div>
 
       <form class="inline-form" data-action="rename-pupil">
-        <input name="name" value="${escapeHtml(pupil.name)}" aria-label="${t("console.hero.renameAria", { name: escapeHtml(pupil.name) })}" />
+        <input name="name" value="${escapeHtml(pupil.name)}" required maxlength="${MAX_NAME_LENGTH}" aria-label="${t("console.hero.renameAria", { name: escapeHtml(pupil.name) })}" />
         <button class="btn btn-sm" type="submit">${t("console.hero.rename")}</button>
       </form>
 

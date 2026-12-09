@@ -342,6 +342,10 @@ export function createGuidedTour({ steps = [], labels = {}, onFinish, onExit, on
 
   function onKeydown(event) {
     if (event.key === "Escape") {
+      if (event.defaultPrevented) return;
+      // A modal dialog owns Escape: swallowing the key here would leave it open
+      // while the tour died behind it. The browser closes it, the tour waits.
+      if (document.querySelector("dialog[open]")) return;
       event.preventDefault();
       exit("escape");
       return;

@@ -29,7 +29,9 @@ import {
   removeRule,
   renamePupil,
   restoreHpAll,
+  selectAllInClass,
   setRule,
+  stateNeedsRepair,
   toggleSelection,
   toggleClassSelection,
   updateCosmetics
@@ -57,7 +59,6 @@ import {
   signOut,
   signUp,
   setupTeacherPassword,
-  unlockAdult,
   unlockUntil,
   updateProfile,
   updateSettings,
@@ -104,6 +105,7 @@ import {
   heroViewerLoaded
 } from "./odyssey-runtime.mjs";
 import { t, tItem, getLang, setLang, initLanguage, translateMessage } from "./i18n.mjs";
+import { track } from "./analytics.mjs";
 
 const app = document.querySelector("#app");
 const toastRoot = document.querySelector("#toasts");
@@ -123,6 +125,8 @@ let studentPupilId = loadStudentId();
 let persistTimer = null;
 let saveInFlight = null;
 let saveQueued = false;
+let saveFailures = 0;
+let saveRetryTimer = null;
 let localDirty = account ? loadDirty(account.id) : false;
 let syncConflict = false;
 let gateRequest = 0;
@@ -146,6 +150,7 @@ const ui = {
   teacherDialog: null,
   teacherAfterUnlock: 'console',
   addFromConsole: false,
+  returnToConsole: false,
   addClassId: null,
   focusClassHeading: false,
   gateTab: "signin",
@@ -278,7 +283,15 @@ function render() {
     privacy: "footer.privacy",
     terms: "footer.terms"
   }[view] || "nav.class";
-  document.title = `${t(titleKey)} · ${BRAND.name}`;
+  // The public entry page is what search engines index: it keeps its
+  // keyword-rich title and description, in the page language, instead of
+  // a generic "Sign in · Class Odyssey".
+  if (view === "welcome") {
+    document.title = t("welcome.seoTitle");
+    document.querySelector('meta[name="description"]')?.setAttribute("content", t("welcome.seoDescription"));
+  } else {
+    document.title = `${t(titleKey)} · ${BRAND.name}`;
+  }
   renderTeacherDialog();
   restoreUiMemory(memory);
   flushFlash();
@@ -363,12 +376,16 @@ function startClassLoading(classId) {
   };
   // Never keep the class locked behind a stuck download or renderer.
   const timeout = new Promise(resolve => setTimeout(resolve, 180000));
-  Promise.race([run(), timeout]).catch(() => {}).finally(() => {
-    if (classLoading !== job) return;
-    readyClasses.add(classId);
-    classLoading = null;
-    render();
-  });
+  Promise.race([run(), timeout]).catch(() => {}).finally(() => finishClassLoading(job));
+}
+
+/* Opens the class with its baked portraits; the lazy card renders replace them
+ * once the engine is ready. Also reachable from the loading card's button. */
+function finishClassLoading(job) {
+  if (!job || classLoading !== job) return;
+  readyClasses.add(job.classId);
+  classLoading = null;
+  render();
 }
 
 function classLoadingStatus(job) {
@@ -391,6 +408,7 @@ function renderClassLoading(classroom) {
       <div class="class-loading-track" role="progressbar" aria-label="${t("class.loading.title")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><i style="width:${percent}%"></i></div>
       <p class="class-loading-count" data-class-loading-count>${label}</p>
       <p class="class-loading-hint">${t("class.loading.hint")}</p>
+      <button class="btn btn-sm" type="button" data-action="show-class-now">${t("class.loading.skip")}</button>
     </div>
   </main>`;
 }
@@ -458,7 +476,7 @@ function getStudentPupil(classroom) {
 
 function renderConflict() {
   if (!syncConflict || !account) return "";
-  return `<aside class="sync-conflict" role="alert"><strong>${t("app.conflict.title")} :</strong> ${t("app.conflict.body")} <button class="btn btn-sm" data-action="export">${t("app.conflict.export")}</button><button class="btn btn-sm" data-action="reload-server">${t("app.conflict.load")}</button></aside>`;
+  return `<aside class="sync-conflict" role="alert"><strong>${t("app.conflict.title")}</strong> ${t("app.conflict.body")} <button class="btn btn-sm" data-action="export">${t("app.conflict.export")}</button><button class="btn btn-sm" data-action="reload-server">${t("app.conflict.load")}</button></aside>`;
 }
 
 /* Reward targets are always the current selection. "Whole class" is a real
@@ -549,7 +567,7 @@ function enforceTeacherLock() {
 // authorization. Recheck it on each mutation because an open screen can expire.
 const TEACHER_ACTIONS = new Set([
   "award-xp", "award-money", "hp-minus", "hp-plus", "heal-all",
-  "remove-pupil", "reset-all", "export", "import", "refresh-admin", "focus-add", "add-class"
+  "remove-pupil", "reset-all", "export", "import", "refresh-admin", "focus-add", "add-class", "reload-server"
 ]);
 const TEACHER_FORMS = new Set(["custom-xp", "custom-money", "add-pupil", "rename-pupil", "change-password", "admin-reset", "save-rule", "create-class"]);
 function allowTeacherAction() {
@@ -588,6 +606,10 @@ function handleInput(event) {
   const field = event.target;
   if (field.dataset.action === 'teacher-target') {
     if (!allowTeacherAction()) return;
+    if (field.value === '*') {
+      commit(selectAllInClass(state, state.activeClassId), { record: false });
+      return;
+    }
     const pupil = getCurrentClass(state)?.pupils.find(item => item.id === field.value);
     state = { ...state, selectedPupilId:pupil?.id || null, selectedPupilIds:pupil ? [pupil.id] : [] };
     render();
@@ -659,7 +681,11 @@ window.addEventListener("storage", (event) => {
   }
   if (!account || localDirty || event.key !== stateKey(account.id) || !event.newValue) return;
   try {
-    state = normalizeState(JSON.parse(event.newValue));
+    const incoming = normalizeState(JSON.parse(event.newValue));
+    // Two tabs race on the cache key: never adopt an older revision, it would
+    // send this tab back in time and turn the next save into a fake conflict.
+    if ((Number(incoming.revision) || 0) < (Number(state.revision) || 0)) return;
+    state = incoming;
     history = [];
     render();
   } catch {
@@ -734,7 +760,7 @@ const ACTIONS = {
     const next = removeRule(state, section, index);
     if (next === state) return;
     commit(next);
-    toast(t("rules.edit.remove"), "warn", { undo: true });
+    toast(t("rules.edit.removed"), "warn", { undo: true });
   },
 
   /* ---------- First-run setup and classes ---------- */
@@ -896,13 +922,16 @@ const ACTIONS = {
 
   "reload-server": () => reloadServerCopy(),
 
+  "show-class-now": () => finishClassLoading(classLoading),
+
   "select-class": (el) => {
     disarmDanger();
     ui.odysseyView = "board";
     ui.draft = null;
+    ui.query = "";
     if (ui.teacherDialog !== 'console') closeDialog({ resumeConsole:false });
     rememberStudent(null);
-    state = { ...state, activeClassId: el.dataset.classId, selectedPupilId: null, selectedPupilIds: [] };
+    commit({ ...state, activeClassId: el.dataset.classId, selectedPupilId: null, selectedPupilIds: [] }, { record: false });
     navigate('#class');
   },
 
@@ -1038,7 +1067,7 @@ const ACTIONS = {
       return;
     }
     armedDanger = null;
-    commit(createInitialState({ samples: false }));
+    commit({ ...createInitialState({ samples: false }), revision: state.revision });
     toast("Every class was erased.", "warn", { undo: true });
   }
 };
@@ -1068,6 +1097,7 @@ const FORMS = {
       return;
     }
     openAccount(result.account);
+    track("login", { method: "email" });
     toast(t("notice.welcome", { name: result.account.displayName }), "success");
   },
 
@@ -1096,6 +1126,7 @@ const FORMS = {
       return;
     }
     openAccount(result.account);
+    track("sign_up", { method: "email" });
     toast(t("notice.accountReady", { name: result.account.displayName }), "levelup");
   },
 
@@ -1111,8 +1142,8 @@ const FORMS = {
     ui.consentError = "";
     render();
     const result = await acceptTerms();
-    if (result.stale) return;
     ui.consentPending = false;
+    if (result.stale) return;
     if (!result.ok) {
       ui.consentError = result.error;
       render();
@@ -1139,8 +1170,8 @@ const FORMS = {
     ui.teacherSetupError = "";
     render();
     const result = await setupTeacherPassword(password, ui.teacherRecovery);
-    if (result.stale) return;
     ui.teacherSetupPending = false;
+    if (result.stale) return;
     if (!result.ok) {
       ui.teacherSetupError = result.error;
       render();
@@ -1148,7 +1179,6 @@ const FORMS = {
     }
     account = result.account;
     ui.teacherRecovery = false;
-    unlockAdult();
     render();
     window.scrollTo({ top: 0 });
     maybeStartOnboarding();
@@ -1180,7 +1210,6 @@ const FORMS = {
       dialogRoot.querySelector('#adult-password')?.focus();
       return;
     }
-    unlockAdult();
     const target = ui.teacherAfterUnlock;
     closeDialog({ resumeConsole:false });
     if (target === 'admin' && account?.role === 'admin') navigate('#admin');
@@ -1199,7 +1228,6 @@ const FORMS = {
     const result = await changePassword(current, next);
     if (!result.ok) return toast(result.error, "error");
     form.reset();
-    unlockAdult();
     toast("Password updated. Other devices were signed out.", "success");
   },
 
@@ -1324,7 +1352,9 @@ const FORMS = {
 
   "custom-xp": (form) => {
     const amount = Number(new FormData(form).get("amount"));
-    giveXp(amount, t("event.customXp"));
+    // The console field is already labelled "custom XP": repeating it in the
+    // toast says the amount and the hero twice.
+    giveXp(amount, t("event.customXp"), { announceReason: false });
   },
 
   "custom-money": (form) => {
@@ -1352,6 +1382,7 @@ const FORMS = {
     });
     if (wasDialog) closeDialog({ resumeConsole:false });
     commit(next);
+    track("pupil_added");
     if (returnToConsole) { ui.addFromConsole=false; openTeacherConsole(); }
     toast(t("notice.joined", { name, classroom: classroom.name }), "success");
     dialogRoot.querySelector('[data-action="focus-add"]')?.focus({ preventScroll: true });
@@ -1373,6 +1404,7 @@ const FORMS = {
     ui.draft = null;
     rememberStudent(null);
     commit(next);
+    track("class_created");
     navigate("#class");
     toast(t("notice.classCreated", { name }), "success");
   },
@@ -1380,7 +1412,11 @@ const FORMS = {
   "rename-pupil": (form) => {
     if (!state.selectedPupilId) return;
     const name = String(new FormData(form).get("name") || "").trim();
-    if (!name) return;
+    if (!name) {
+      toast(t("notice.nameRequired"), "info");
+      form.querySelector('input[name="name"]')?.focus();
+      return;
+    }
     commit(renamePupil(state, state.selectedPupilId, name));
     toast("Name updated.", "success");
   },
@@ -1410,7 +1446,12 @@ const FORMS = {
     const data = new FormData(form);
     const item = getShopItem(String(data.get("itemId") || ""));
     const note = String(data.get("note") || "").trim();
-    if (!pupil || !item || item.type !== "bespoke" || !note) return;
+    if (!pupil || !item || item.type !== "bespoke") return;
+    if (!note) {
+      toast(t("notice.orderNoteRequired"), "info");
+      form.querySelector('textarea[name="note"]')?.focus();
+      return;
+    }
     if (!canBuyItem(pupil, item)) {
       toast(t("notice.orderRequires", { level: item.minLevel, price: item.price }), "error");
       return;
@@ -1435,12 +1476,13 @@ async function requestResetCode(email) {
   );
 }
 
-function giveXp(amount, reason) {
+function giveXp(amount, reason, { announceReason = true } = {}) {
   const targets = getTargets();
   if (!targets.length || !Number.isFinite(amount) || amount < 1) return;
   targets.forEach((id) => pendingFlash.add(id));
   commit(awardXp(state, targets, amount, reason));
-  toast(reason
+  trackReward("xp", targets);
+  toast(reason && announceReason
     ? `+${amount} XP · ${reason} · ${describeTargets(targets)}`
     : `+${amount} XP · ${describeTargets(targets)}`, "xp");
 }
@@ -1450,7 +1492,16 @@ function giveMoney(amount) {
   if (!targets.length || !Number.isFinite(amount) || amount < 1) return;
   targets.forEach((id) => pendingFlash.add(id));
   commit(awardMoney(state, targets, amount, t("event.teacherCoins")));
+  trackReward("coins", targets);
   toast(`+${amount} ${t("common.coins")} · ${describeTargets(targets)}`, "coin");
+}
+
+/* Audience measurement only knows the kind of reward and how many heroes it
+ * reached, never names or amounts (see analytics.mjs). */
+function trackReward(rewardType, targets) {
+  const classroom = getCurrentClass(state);
+  const scope = targets.length === 1 ? "one" : classroom && targets.length === classroom.pupils.length ? "class" : "group";
+  track("reward_given", { reward_type: rewardType, scope });
 }
 
 function changeTargetHp(delta) {
@@ -1491,6 +1542,7 @@ function buyOrEquip(itemId, pupil = getShopPupil()) {
     return;
   }
   commit(next);
+  track("shop_purchase", { item_type: item.type });
   toast(t("notice.bought", { name: tItem(item, "name") }), "levelup");
 }
 
@@ -1504,7 +1556,10 @@ function openItemDialog(itemId, pupil = getShopPupil()) {
 
 function showDialog(html, teacherMode = null) {
   const continuingUnlock = teacherMode === 'unlock' && ui.teacherDialog === 'unlock';
+  // A preview, help or report opened over the console hands it back on close.
+  const returnToConsole = !teacherMode && (ui.teacherDialog === 'console' || (!ui.teacherDialog && ui.returnToConsole));
   closeDialog({ resumeConsole:false, preserveUnlock:continuingUnlock });
+  ui.returnToConsole = returnToConsole;
   ui.teacherDialog = teacherMode;
   dialogRoot.innerHTML = html;
   const dialog = dialogRoot.querySelector("dialog");
@@ -1529,7 +1584,9 @@ function showDialog(html, teacherMode = null) {
  */
 function closeDialog({ resumeConsole = true, preserveUnlock = false } = {}) {
   const mode = ui.teacherDialog;
+  const returnToConsole = ui.returnToConsole;
   ui.teacherDialog = null;
+  ui.returnToConsole = false;
   if (mode === 'unlock' && !preserveUnlock) {
     teacherUnlockRequest += 1;
     ui.lockPending = false;
@@ -1541,6 +1598,8 @@ function closeDialog({ resumeConsole = true, preserveUnlock = false } = {}) {
   app.querySelector('.teacher-console-tab')?.setAttribute('aria-expanded', 'false');
   if (resumeConsole && mode === 'add' && ui.addFromConsole && isAdultUnlocked()) {
     ui.addFromConsole = false;
+    openTeacherConsole();
+  } else if (resumeConsole && !mode && returnToConsole && isAdultUnlocked()) {
     openTeacherConsole();
   } else if (resumeConsole && ['console','unlock'].includes(mode)) {
     app.querySelector('.teacher-console-tab')?.focus({ preventScroll:true });
@@ -1598,7 +1657,7 @@ function renderTeacherDialog() {
   }
   const classroom = getCurrentClass(state);
   const focused = classroom?.pupils.find(item => item.id === state.selectedPupilId) || null;
-  showDialog(`<dialog class="dialog teacher-console-dialog" aria-label="${t('console.title')}" aria-modal="false"><button class="dialog-close" type="button" data-action="close-dialog" aria-label="${t('modal.close')}">${icon('close')}</button><div class="teacher-console-content">${renderConsole({classroom,ui,targets:getTargets(),focused,canUndo:history.length>0,events:state.events,armedReset:armedDanger==='reset',unlockedUntil:unlockUntil(),account})}</div></dialog>`, 'console');
+  showDialog(`<dialog class="dialog teacher-console-dialog" aria-label="${t('console.title')}" aria-modal="false"><button class="dialog-close" type="button" data-action="close-dialog" aria-label="${t('modal.close')}">${icon('close')}</button><div class="teacher-console-content console">${renderConsole({classroom,ui,targets:getTargets(),focused,canUndo:history.length>0,events:state.events,armedReset:armedDanger==='reset',unlockedUntil:unlockUntil(),account})}</div></dialog>`, 'console');
 }
 
 function disarmDanger() {
@@ -1622,15 +1681,34 @@ function commit(nextState, { record = true, notify = true } = {}) {
   saveAndRender();
 }
 
-function undo() {
-  if (!isAdultUnlocked() || ui.teacherDialog !== 'console') return;
+/* Switching class is navigation, not an undoable change: undo keeps the class
+ * on screen and names the class it changed when that is another one. */
+function undo({ fromToast = false } = {}) {
+  if (!isAdultUnlocked()) {
+    if (fromToast) openTeacherGate();
+    return;
+  }
+  if (!fromToast && ui.teacherDialog !== 'console' && currentView() !== "rules") return;
   if (!history.length) {
     toast("Nothing left to undo.", "info");
     return;
   }
-  state = { ...history.pop(), revision: state.revision };
+  const previous = history.pop();
+  const changed = previous.classes.filter((classroom) =>
+    JSON.stringify(classroom) !== JSON.stringify(getClassById(state, classroom.id)));
+  const stay = state.activeClassId !== previous.activeClassId && Boolean(getClassById(previous, state.activeClassId));
+  state = stay
+    ? {
+      ...previous,
+      revision: state.revision,
+      activeClassId: state.activeClassId,
+      selectedPupilId: getPupilById(previous, state.selectedPupilId) ? state.selectedPupilId : null,
+      selectedPupilIds: state.selectedPupilIds.filter((id) => getPupilById(previous, id))
+    }
+    : { ...previous, revision: state.revision };
   saveAndRender();
-  toast("Last change undone.", "info");
+  const elsewhere = changed.length === 1 && changed[0].id !== state.activeClassId ? changed[0] : null;
+  toast(elsewhere ? t("notice.undoneIn", { name: elsewhere.name }) : "Last change undone.", "info");
 }
 
 function announce(previous, next) {
@@ -1674,12 +1752,16 @@ function cacheState() {
   }
 }
 
-function setDirty(value) {
+/* The flag carries the revision its edits are based on, not a bare "1": a
+ * save clears flags up to the revision it saved from, never the newer edits
+ * of another tab. A legacy "1" is older than any saved revision. Pass null to
+ * drop the flag whatever it holds (the local copy was discarded). */
+function setDirty(value, savedRevision = state.revision) {
   localDirty = Boolean(value);
   if (!account) return;
   try {
-    if (localDirty) localStorage.setItem(dirtyKey(account.id), "1");
-    else localStorage.removeItem(dirtyKey(account.id));
+    if (localDirty) localStorage.setItem(dirtyKey(account.id), String(state.revision));
+    else if (savedRevision === null || !(Number(localStorage.getItem(dirtyKey(account.id))) > savedRevision)) localStorage.removeItem(dirtyKey(account.id));
   } catch {
     // State remains in memory when localStorage is unavailable.
   }
@@ -1687,18 +1769,39 @@ function setDirty(value) {
 
 function loadDirty(accountId) {
   try {
-    return localStorage.getItem(dirtyKey(accountId)) === "1";
+    // Older builds wrote "1"; a revision number is the flag now.
+    const stored = localStorage.getItem(dirtyKey(accountId));
+    return stored !== null && stored !== "" && stored !== "0";
   } catch {
     return false;
   }
 }
 
 function loadState(accountId) {
+  let raw = null;
   try {
-    const raw = localStorage.getItem(stateKey(accountId));
-    return raw ? normalizeState(JSON.parse(raw)) : createInitialState({ samples: false });
+    raw = localStorage.getItem(stateKey(accountId));
+    if (!raw) return createInitialState({ samples: false });
+    const parsed = JSON.parse(raw);
+    if (!stateNeedsRepair(parsed)) return normalizeState(parsed);
+    keepInvalidCache(accountId, raw);
+    const repaired = normalizeState(parsed);
+    // Store the repair once, or every load would archive the same copy again.
+    try { localStorage.setItem(stateKey(accountId), JSON.stringify(repaired)); } catch { /* kept in memory */ }
+    return repaired;
   } catch {
+    if (raw) keepInvalidCache(accountId, raw);
     return createInitialState({ samples: false });
+  }
+}
+
+/* A cache that needs repair is kept untouched beside the live one, so a
+ * normalization that drops data never destroys the only copy. */
+function keepInvalidCache(accountId, raw) {
+  try {
+    localStorage.setItem(`${stateKey(accountId)}:invalid`, raw);
+  } catch {
+    // Storage full or blocked: the server copy stays the reference.
   }
 }
 
@@ -1769,6 +1872,7 @@ function maybeStartOnboarding() {
 }
 
 function showOnboardingDialog(step) {
+  if (step === 0) track("tutorial_begin");
   ui.onboardingStep = step;
   const html = step === 0
     ? renderOnboardingWelcome(account?.displayName || account?.username || "")
@@ -1809,6 +1913,7 @@ function endSetupTour({ complete = true, silent = false } = {}) {
   if (tour) { try { tour.exit?.(); } catch { /* already gone */ } }
   if (complete && account && !onboardingState().completed) {
     persistSettings({ onboarding: { completed: true, step: ONBOARDING_LAST_STEP + 1 } });
+    track("tutorial_complete");
     if (!silent) toast(t("onboarding.done"), "success");
   }
 }
@@ -1855,6 +1960,9 @@ function markOnboardingSeen(reason) {
   // "pause" hands over to another part of the tour; it is not an exit.
   // "finish" is handled by each tour's onFinish (the rules tour hands back).
   if (reason === "pause" || reason === "finish") return;
+  // A tour the teacher closed is over: keeping it active would let the route
+  // watcher hand it over and bring the card back on the next view change.
+  activeTour = null;
   if (account && !onboardingState().completed) persistSettings({ onboarding: { completed: true, step: ONBOARDING_LAST_STEP + 1 } });
 }
 
@@ -1913,6 +2021,7 @@ function openAccount(next) {
   clearTimeout(persistTimer);
   persistTimer = null;
   saveQueued = false;
+  resetSaveRetry();
   account = next;
   applyAccountLanguage();
   activeSession = captureSessionContext();
@@ -1926,6 +2035,8 @@ function openAccount(next) {
   ui.adminPending = false;
   ui.lockPending = false;
   ui.lockError = "";
+  ui.consentPending = false;
+  ui.teacherSetupPending = false;
   ui.teacherSetupError = "";
   studentPupilId = loadStudentId();
   ui.odysseyView = "board";
@@ -1971,6 +2082,7 @@ async function completeGoogleSignIn(code) {
     sessionStorage.removeItem("classquest:teacher-recovery");
   } catch { ui.teacherRecovery = false; }
   openAccount(result.account);
+  track(result.created ? "sign_up" : "login", { method: "google" });
   toast(t("notice.accountReady", { name: result.account.displayName }), "levelup");
 }
 
@@ -2002,10 +2114,12 @@ function endSession(message = "", context = null) {
   clearTimeout(persistTimer);
   persistTimer = null;
   saveQueued = false;
+  resetSaveRetry();
   ui.gateError = message;
   ui.gateTab = "signin";
   ui.gatePending = false;
   ui.lockPending = false;
+  ui.consentPending = false;
   ui.teacherSetupPending = false;
   ui.teacherRecovery = false;
   ui.adminPending = false;
@@ -2079,7 +2193,7 @@ function toast(message, kind = "info", { undo: withUndo = false } = {}) {
     button.className = "toast-undo";
     button.textContent = t("console.undo");
     button.addEventListener("click", () => {
-      undo();
+      undo({ fromToast: true });
       dismiss(node);
     });
     node.appendChild(button);
@@ -2145,13 +2259,21 @@ async function saveToServer() {
       toast("Synchronization paused because another device saved newer data.", "warn");
       return;
     }
-    if (!response.ok || !Number.isSafeInteger(payload?.revision)) throw new Error(`save failed: ${response.status}`);
+    if (!response.ok || !Number.isSafeInteger(payload?.revision)) {
+      throw Object.assign(new Error(`save failed: ${response.status}`), { status: response.status });
+    }
     const unchanged = snapshot === JSON.stringify(state);
+    const savedRevision = state.revision;
     state = { ...state, revision: payload.revision, updatedAt: payload.updatedAt || state.updatedAt };
     cacheState();
-    setDirty(!unchanged);
-  } catch {
-    // Keep the dirty cache offline; a later successful bootstrap retries it.
+    setDirty(!unchanged, savedRevision);
+    if (saveFailures) {
+      saveFailures = 0;
+      toast(t("sync.restored"), "success");
+    }
+  } catch (error) {
+    // The dirty cache keeps the edits; say so once and retry.
+    if (isCurrentSession(context) && account?.id === context.accountId) noteSaveFailure(error?.status);
   } finally {
     if (saveInFlight === context) saveInFlight = null;
     // A stale request may finish after an account switch. Flush the current
@@ -2162,6 +2284,30 @@ async function saveToServer() {
     }
   }
 }
+
+/* Network errors and 5xx retry on a back-off (15 s up to 2 min); a request the
+ * server refuses as such (4xx) only retries with the next edit. */
+function noteSaveFailure(status) {
+  saveFailures += 1;
+  const refused = status >= 400 && status < 500 && status !== 408 && status !== 429;
+  if (saveFailures === 1) toast(t(status === 413 ? "sync.tooLarge" : refused ? "sync.rejected" : "sync.saveFailed"), "warn");
+  if (refused) return;
+  clearTimeout(saveRetryTimer);
+  saveRetryTimer = setTimeout(() => {
+    saveRetryTimer = null;
+    if (account && localDirty && !syncConflict) scheduleServerSave();
+  }, Math.min(120000, 15000 * 2 ** (saveFailures - 1)));
+}
+
+function resetSaveRetry() {
+  clearTimeout(saveRetryTimer);
+  saveRetryTimer = null;
+  saveFailures = 0;
+}
+
+window.addEventListener("online", () => {
+  if (account && localDirty && !syncConflict) scheduleServerSave();
+});
 
 async function bootstrapFromServer() {
   if (!account) return;
@@ -2214,7 +2360,7 @@ async function reloadServerCopy() {
     history = [];
     syncConflict = false;
     cacheState();
-    setDirty(false);
+    setDirty(false, null);
     render();
     toast("Server copy loaded. The previous local copy was archived on this device.", "success");
   } catch {

@@ -27,7 +27,6 @@ export function renderWelcome({ tab = "signin", error = "", pending = false, val
           <p>${t("welcome.gamificationTeaser")}</p>
           <div class="welcome-gamification-foot">
             <a class="welcome-gamification-cta" href="${getLang() === "en" ? "./gamification-en.html" : "./gamification.html"}">${t("welcome.gamificationCta")}${icon("back", "welcome-arrow")}</a>
-            <span class="welcome-gamification-meta">${t("welcome.gamificationMeta")}</span>
           </div>
         </aside>
         <a class="welcome-mobile-enter" href="#gate-title" data-welcome-enter>${t("welcome.enter")}${icon("back", "welcome-arrow")}</a>
@@ -50,9 +49,9 @@ export function renderWelcome({ tab = "signin", error = "", pending = false, val
             <label class="field-check"><input name="terms" type="checkbox" value="accepted" required ${off} /><span>${termsConsentMarkup()}</span></label>
             <button class="btn btn-primary" type="submit" ${off}><span>${t(pending ? "welcome.submit.creating" : "welcome.submit.create")}</span>${icon("back", "welcome-arrow")}</button>
           </form>` : `
-          <form class="gate-form" data-action="sign-in" aria-busy="${pending}" ${error ? 'aria-describedby="gate-error"' : ""}>
-            <label class="field"><span>${t("welcome.field.email")}</span><input id="gate-username" name="username" autocomplete="email" autocapitalize="none" spellcheck="false" required value="${escapeHtml(values.username || "")}" ${off} /></label>
-            <label class="field"><span>${t("welcome.field.password")}</span><input id="gate-password" name="password" type="password" autocomplete="current-password" required ${off} /></label>
+          <form class="gate-form" data-action="sign-in" aria-busy="${pending}">
+            <label class="field"><span>${t("welcome.field.email")}</span><input id="gate-username" name="username" autocomplete="email" autocapitalize="none" spellcheck="false" required value="${escapeHtml(values.username || "")}" ${error ? 'aria-invalid="true" aria-describedby="gate-error"' : ""} ${off} /></label>
+            <label class="field"><span>${t("welcome.field.password")}</span><input id="gate-password" name="password" type="password" autocomplete="current-password" required ${error ? 'aria-invalid="true" aria-describedby="gate-error"' : ""} ${off} /></label>
             <button class="btn btn-primary" type="submit" ${off}><span>${t(pending ? "welcome.submit.signing" : "welcome.enter")}</span>${icon("back", "welcome-arrow")}</button>
             <button class="welcome-forgot" type="button" data-action="forgot-password" ${off}>${t("settings.reset")}</button>
           </form>`}

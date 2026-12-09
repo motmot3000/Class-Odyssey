@@ -5,7 +5,9 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import zlib from "node:zlib";
 import { createGameServer, startServer } from "../server/server.mjs";
+import { createApi } from "../server/api.mjs";
 import { TERMS_VERSION } from "../src/terms.mjs";
 
 const FOUNDER = { username: "founder.test", password: "founder-secret" };
@@ -61,7 +63,7 @@ for (const { name, autoPort, dynamicPort } of [
   });
 }
 
-async function fixture({ legacyState, rateLimit, publicDir, mailer } = {}) {
+async function fixture({ legacyState, rateLimit, signinBurst, publicDir, mailer, consoleKey } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "class-odyssey-"));
   if (legacyState) fs.writeFileSync(path.join(dataDir, "state.json"), JSON.stringify(legacyState));
   const server = createGameServer({
@@ -69,8 +71,10 @@ async function fixture({ legacyState, rateLimit, publicDir, mailer } = {}) {
     founderUsername: FOUNDER.username,
     founderPassword: FOUNDER.password,
     rateLimit,
+    signinBurst,
     publicDir,
-    mailer
+    mailer,
+    consoleKey
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -79,9 +83,16 @@ async function fixture({ legacyState, rateLimit, publicDir, mailer } = {}) {
   const address = server.address();
   const base = `http://127.0.0.1:${address.port}`;
 
+  // Like a browser, send each session's HttpOnly bind cookie back with its token.
+  const binds = new Map();
+  const cookieFor = (token) => binds.get(token) || "";
+
   async function request(route, { method = "GET", token, body, rawBody } = {}) {
     const headers = {};
-    if (token) headers["X-Session-Token"] = token;
+    if (token) {
+      headers["X-Session-Token"] = token;
+      if (binds.has(token)) headers.Cookie = binds.get(token);
+    }
     if (body !== undefined || rawBody !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(`${base}${route}`, {
       method,
@@ -89,14 +100,19 @@ async function fixture({ legacyState, rateLimit, publicDir, mailer } = {}) {
       body: rawBody !== undefined ? rawBody : body === undefined ? undefined : JSON.stringify(body)
     });
     const payload = await response.json().catch(() => null);
+    const bind = response.headers.getSetCookie().find((cookie) => cookie.startsWith("classodyssey_bind="));
+    if (bind && payload?.token) binds.set(payload.token, bind.split(";")[0]);
     return { response, payload };
   }
 
   async function close() {
+    // A streamed static response leaves its socket in keep-alive: close() alone
+    // would wait for the timeout, which used to set the pace of the whole suite.
+    server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
-  return { dataDir, request, close, base, server };
+  return { dataDir, request, cookieFor, close, base, server };
 }
 
 async function signIn(request, username = FOUNDER.username, password = FOUNDER.password) {
@@ -168,7 +184,9 @@ test("robots.txt and sitemap.xml are served for classodyssey.com and internal pa
 
     const canonical = await fetch(app.base + "/index.html", { redirect: "manual" });
     assert.equal(canonical.status, 301);
-    assert.equal(canonical.headers.get("location"), "/");
+    assert.equal(canonical.headers.get("location"), "./");
+    // Behind the relay the browser asked for /classodyssey/index.html.
+    assert.equal(new URL("./", "https://www.thomaswunsche.com/classodyssey/index.html").href, "https://www.thomaswunsche.com/classodyssey/");
 
     // The personal relay host keeps working but never enters the index.
     const relay = await new Promise((resolve, reject) => {
@@ -232,6 +250,113 @@ test("static serving handles indexes and rejects missing assets, dotfiles and pr
   } finally { await app.close(); fs.rmSync(publicDir, { recursive: true, force: true }); }
 });
 
+test("a catalogue can be resumed with a single Range instead of restarting", async () => {
+  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), "class-odyssey-range-"));
+  fs.mkdirSync(path.join(publicDir, "assets"), { recursive: true });
+  fs.writeFileSync(path.join(publicDir, "assets", "model.glb"), Buffer.alloc(5000, 7));
+  const app = await fixture({ publicDir });
+  try {
+    const route = "/assets/model.glb";
+    const full = await fetch(app.base + route);
+    assert.equal(full.headers.get("accept-ranges"), "bytes");
+    await full.arrayBuffer();
+
+    const partial = await fetch(app.base + route, { headers: { Range: "bytes=0-99" } });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get("content-range"), "bytes 0-99/5000");
+    assert.equal(partial.headers.get("content-length"), "100");
+    assert.equal((await partial.arrayBuffer()).byteLength, 100);
+
+    // A resume is only valid while the file is the same one.
+    const resumed = await fetch(app.base + route, { headers: { Range: "bytes=0-9", "If-Range": full.headers.get("etag") } });
+    assert.equal(resumed.status, 206);
+    const stale = await fetch(app.base + route, { headers: { Range: "bytes=0-9", "If-Range": "\"stale-0-0\"" } });
+    assert.equal(stale.status, 200);
+    assert.equal((await stale.arrayBuffer()).byteLength, 5000);
+
+    const beyond = await fetch(app.base + route, { headers: { Range: "bytes=9000-" } });
+    assert.equal(beyond.status, 416);
+    assert.equal(beyond.headers.get("content-range"), "bytes */5000");
+  } finally { await app.close(); fs.rmSync(publicDir, { recursive: true, force: true }); }
+});
+
+test("a precompressed catalogue goes only to clients that accept it, and only while it decodes to the file", async () => {
+  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), "class-odyssey-encoded-"));
+  fs.mkdirSync(path.join(publicDir, "assets"), { recursive: true });
+  const model = path.join(publicDir, "assets", "model.glb");
+  const content = Buffer.from(Array.from({ length: 20000 }, (_, index) => (index % 7 ? 65 : index % 251)));
+  const brotli = zlib.brotliCompressSync(content);
+  fs.writeFileSync(model, content);
+  fs.writeFileSync(`${model}.br`, brotli);
+  const app = await fixture({ publicDir });
+  // Raw bytes: fetch would decode the body and cannot show a ranged Brotli body.
+  const get = (headers = {}) => new Promise((resolve, reject) => {
+    http.get(`${app.base}/assets/model.glb`, { headers }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+    }).on("error", reject);
+  });
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
+  try {
+    const plain = await get({ "Accept-Encoding": "gzip" });
+    assert.equal(plain.headers["content-encoding"], undefined);
+    assert.equal(plain.headers.vary, "Accept-Encoding");
+    assert.deepEqual(plain.body, content);
+
+    // The copy is checked against the file in the background, then served.
+    let encoded = await get({ "Accept-Encoding": "gzip, br" });
+    for (let attempt = 0; attempt < 200 && !encoded.headers["content-encoding"]; attempt++) {
+      assert.deepEqual(encoded.body, content);
+      await pause();
+      encoded = await get({ "Accept-Encoding": "gzip, br" });
+    }
+    assert.equal(encoded.headers["content-encoding"], "br");
+    assert.equal(encoded.headers["content-type"], "model/gltf-binary");
+    assert.equal(encoded.headers["content-length"], String(brotli.length));
+    assert.equal(encoded.headers.vary, "Accept-Encoding");
+    assert.deepEqual(zlib.brotliDecompressSync(encoded.body), content);
+    assert.notEqual(encoded.headers.etag, plain.headers.etag);
+
+    // Each representation keeps its own validator and its own byte ranges.
+    assert.equal((await get({ "Accept-Encoding": "br", "If-None-Match": encoded.headers.etag })).status, 304);
+    assert.equal((await get({ "Accept-Encoding": "gzip", "If-None-Match": encoded.headers.etag })).status, 200);
+    assert.equal((await get({ "Accept-Encoding": "gzip", "If-None-Match": plain.headers.etag })).status, 304);
+    const partial = await get({ "Accept-Encoding": "br", Range: "bytes=0-9", "If-Range": encoded.headers.etag });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers["content-encoding"], "br");
+    assert.equal(partial.headers["content-range"], `bytes 0-9/${brotli.length}`);
+    assert.deepEqual(partial.body, brotli.subarray(0, 10));
+    assert.equal((await get({ "Accept-Encoding": "br;q=0, gzip" })).headers["content-encoding"], undefined);
+
+    // A rebuilt model next to a stale copy ships its new bytes, never the old ones.
+    const rebuilt = Buffer.concat([content, Buffer.from("rebuilt")]);
+    fs.writeFileSync(model, rebuilt);
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const response = await get({ "Accept-Encoding": "br" });
+      assert.equal(response.headers["content-encoding"], undefined);
+      assert.deepEqual(response.body, rebuilt);
+      await pause();
+    }
+  } finally { await app.close(); fs.rmSync(publicDir, { recursive: true, force: true }); }
+});
+
+test("build inputs and sources under assets are never downloadable", async () => {
+  const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), "class-odyssey-assets-"));
+  fs.mkdirSync(path.join(publicDir, "assets"), { recursive: true });
+  for (const name of ["hero.blend", "hero.blend1", "render.py", "sheet.psd", "sky.exr", "hero.glb"]) {
+    fs.writeFileSync(path.join(publicDir, "assets", name), "x");
+  }
+  const app = await fixture({ publicDir });
+  try {
+    // 364 MB of Blender sources used to be served next to the models they build.
+    for (const name of ["hero.blend", "hero.blend1", "render.py", "sheet.psd", "sky.exr"]) {
+      assert.equal((await app.request(`/assets/${name}`)).response.status, 404, name);
+    }
+    assert.equal((await app.request("/assets/hero.glb")).response.status, 200);
+  } finally { await app.close(); fs.rmSync(publicDir, { recursive: true, force: true }); }
+});
+
 test("a token revoked while a state body arrives cannot perform a late write", async () => {
   const app = await fixture();
   let upload;
@@ -239,7 +364,7 @@ test("a token revoked while a state body arrives cannot perform a late write", a
     const { token } = await signIn(app.request);
     const received = new Promise(resolve => app.server.once("request", resolve));
     const result = new Promise((resolve, reject) => {
-      upload = http.request(app.base + "/api/state", { method: "PUT", headers: { "X-Session-Token": token, "Content-Type": "application/json" } }, response => {
+      upload = http.request(app.base + "/api/state", { method: "PUT", headers: { "X-Session-Token": token, Cookie: app.cookieFor(token), "Content-Type": "application/json" } }, response => {
         response.resume();
         response.on("end", () => resolve(response.statusCode));
       });
@@ -255,6 +380,35 @@ test("a token revoked while a state body arrives cannot perform a late write", a
     assert.equal(state.payload.revision, 0);
     assert.equal(state.payload.classes.length, 0);
   } finally { upload?.destroy(); await app.close(); }
+});
+
+test("a session token works only alongside the HttpOnly cookie issued with it", async () => {
+  const app = await fixture();
+  try {
+    const signin = await app.request("/api/session", { method: "POST", body: { username: FOUNDER.username, password: FOUNDER.password } });
+    const cookie = signin.response.headers.getSetCookie().find((value) => value.startsWith("classodyssey_bind="));
+    assert.match(cookie, /; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=1209600$/);
+    const { token } = signin.payload;
+    const other = await signIn(app.request);
+    const stateWith = (headers) => fetch(`${app.base}/api/state`, { headers: { "X-Session-Token": token, ...headers } });
+    assert.equal((await stateWith({ Cookie: app.cookieFor(token) })).status, 200);
+    assert.equal((await stateWith({})).status, 401);
+    assert.equal((await stateWith({ Cookie: app.cookieFor(other.token) })).status, 401);
+    const signout = await app.request("/api/session", { method: "DELETE", token });
+    assert.match(signout.response.headers.getSetCookie().join("\n"), /^classodyssey_bind=; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=0$/m);
+  } finally { await app.close(); }
+});
+
+test("sessions opened before the bind cookie keep working until they expire", async () => {
+  const app = await fixture();
+  try {
+    const { token } = await signIn(app.request);
+    const file = path.join(app.dataDir, "sessions.json");
+    const sessions = JSON.parse(fs.readFileSync(file, "utf8"));
+    for (const session of Object.values(sessions)) delete session.bindHash;
+    fs.writeFileSync(file, JSON.stringify(sessions));
+    assert.equal((await fetch(`${app.base}/api/state`, { headers: { "X-Session-Token": token } })).status, 200);
+  } finally { await app.close(); }
 });
 
 async function signUp(request, username, password = "teacher-secret") {
@@ -458,7 +612,7 @@ test("admin listing and password reset are protected, sanitized and revoke targe
   }
 });
 
-test("scalar JSON is rejected and signin/signup throttling does not depend on username existence", async () => {
+test("scalar JSON is rejected and sign-in failures are counted per account, not per address", async () => {
   const app = await fixture({ rateLimit: { maxAttempts: 2, windowMs: 60_000 } });
   try {
     assert.equal((await app.request("/api/accounts", { method: "POST", rawBody: "42" })).response.status, 400);
@@ -471,12 +625,18 @@ test("scalar JSON is rejected and signin/signup throttling does not depend on us
   const signinApp = await fixture({ rateLimit: { maxAttempts: 2, windowMs: 60_000 } });
   try {
     const first = await signinApp.request("/api/session", { method: "POST", body: { username: "does.not.exist", password: "wrong" } });
-    const second = await signinApp.request("/api/session", { method: "POST", body: { username: FOUNDER.username, password: "wrong" } });
-    const blocked = await signinApp.request("/api/session", { method: "POST", body: { username: FOUNDER.username, password: FOUNDER.password } });
+    const second = await signinApp.request("/api/session", { method: "POST", body: { username: "does.not.exist", password: "wrong" } });
+    const blocked = await signinApp.request("/api/session", { method: "POST", body: { username: "does.not.exist", password: "wrong" } });
     assert.equal(first.response.status, 401);
     assert.equal(second.response.status, 401);
     assert.equal(first.payload.error, second.payload.error);
     assert.equal(blocked.response.status, 429);
+    // A blocked name must not block the classroom behind the same address: a
+    // pupil who mistypes a password would otherwise lock every other account.
+    const other = await signinApp.request("/api/session", { method: "POST", body: { username: FOUNDER.username, password: "wrong" } });
+    assert.equal(other.response.status, 401);
+    const founder = await signinApp.request("/api/session", { method: "POST", body: { username: FOUNDER.username, password: FOUNDER.password } });
+    assert.equal(founder.response.status, 200);
   } finally {
     await signinApp.close();
   }
@@ -507,6 +667,8 @@ test("the account profile exposes the email identity and stays editable", async 
 
     // Invalid and duplicate values are refused.
     assert.equal((await app.request("/api/account/profile", { method: "PUT", token: teacher.token, body: { email: "nope" } })).response.status, 400);
+    // An array used to be coerced by String(): only a real string is an address.
+    assert.equal((await app.request("/api/account/profile", { method: "PUT", token: teacher.token, body: { email: ["moved.profile@example.test"] } })).response.status, 400);
     const other = await signUp(app.request, "teacher.other");
     assert.equal((await app.request("/api/account/profile", { method: "PUT", token: teacher.token, body: { email: other.account.email } })).response.status, 409);
     assert.equal((await app.request("/api/account/profile", { method: "PUT", body: { displayName: "Anonymous" } })).response.status, 401);
@@ -567,6 +729,53 @@ test("password recovery emails a single-use code that resets the password", asyn
   } finally { await app.close(); }
 });
 
+test("recovery cannot address the founder account with an empty address", async () => {
+  const mailer = capturingMailer();
+  const app = await fixture({ mailer });
+  try {
+    // The founder account carries no address; a request without one used to
+    // match it and write a reset code for the admin account.
+    for (const body of [{}, { email: "" }, { email: "   " }, { email: ["someone@example.test"] }, { email: "nope" }]) {
+      const refused = await app.request("/api/session/password/reset", { method: "POST", body });
+      assert.equal(refused.response.status, 400, `recovery must refuse ${JSON.stringify(body)}`);
+    }
+    assert.equal(mailer.sent.length, 0);
+    const index = JSON.parse(fs.readFileSync(path.join(app.dataDir, "accounts.json"), "utf8"));
+    assert.ok(!Object.values(index.accounts).some((account) => account.passwordReset), "no reset code may be stored");
+    const confirmed = await app.request("/api/session/password/reset/confirm", { method: "POST", body: { email: "", code: "123456", next: "hijacked-password" } });
+    assert.equal(confirmed.response.status, 400);
+    assert.equal((await app.request("/api/session", { method: "POST", body: { username: FOUNDER.username, password: "hijacked-password" } })).response.status, 401);
+    assert.equal((await app.request("/api/session", { method: "POST", body: { username: FOUNDER.username, password: FOUNDER.password } })).response.status, 200);
+  } finally { await app.close(); }
+});
+
+test("an address is compared in one canonical form", async () => {
+  const mailer = capturingMailer();
+  const app = await fixture({ mailer });
+  try {
+    // A zero-width space left by a copy and paste must not create a second
+    // account next to the real one.
+    const created = await app.request("/api/accounts", { method: "POST", body: { email: "classe\u200b@example.test", password: "teacher-secret", termsAccepted: true } });
+    assert.equal(created.response.status, 201);
+    assert.equal(created.payload.account.email, "classe@example.test");
+    const signin = await app.request("/api/session", { method: "POST", body: { username: "classe@example.test", password: "teacher-secret" } });
+    assert.equal(signin.response.status, 200);
+
+    // Precomposed and decomposed accents are the same address: signing in works
+    // and a second account cannot be opened next to the first.
+    const accented = await app.request("/api/accounts", { method: "POST", body: { email: "\u00e9l\u00e8ve@example.test", password: "teacher-secret", termsAccepted: true } });
+    assert.equal(accented.response.status, 201);
+    const decomposed = "e\u0301le\u0300ve@example.test";
+    assert.equal((await app.request("/api/session", { method: "POST", body: { username: decomposed, password: "teacher-secret" } })).response.status, 200);
+    const duplicate = await app.request("/api/accounts", { method: "POST", body: { email: decomposed, password: "other-secret", termsAccepted: true } });
+    assert.equal(duplicate.response.status, 400);
+    // Recovery follows the same rule: the code goes to the canonical address.
+    const recovered = await app.request("/api/session/password/reset", { method: "POST", body: { email: decomposed } });
+    assert.equal(recovered.response.status, 200);
+    assert.equal(mailer.sent.at(-1)?.to, "\u00e9l\u00e8ve@example.test");
+  } finally { await app.close(); }
+});
+
 test("the latest account index can be recovered from its atomic backup", async () => {
   const app = await fixture();
   try {
@@ -588,5 +797,213 @@ test("the latest account index can be recovered from its atomic backup", async (
     assert.equal(recoveredAfterDeletion.payload.account.id, teacher.account.id);
   } finally {
     await app.close();
+  }
+});
+
+test("concurrent sign-ups keep every account and every issued token", async () => {
+  const app = await fixture();
+  try {
+    const bodies = Array.from({ length: 6 }, (_, index) => ({
+      email: `parallel${index}@example.test`,
+      password: "teacher-secret",
+      termsAccepted: true
+    }));
+    const created = await Promise.all(bodies.map((body) => app.request("/api/accounts", { method: "POST", body })));
+    assert.deepEqual(created.map(({ response }) => response.status), bodies.map(() => 201));
+    for (const { payload } of created) {
+      const session = await app.request("/api/session", { token: payload.token });
+      assert.equal(session.response.status, 200);
+      assert.equal(session.payload.account.id, payload.account.id);
+    }
+    const signin = await app.request("/api/session", { method: "POST", body: { username: bodies[0].email, password: "teacher-secret" } });
+    assert.equal(signin.response.status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a burst of parallel sign-in attempts is capped per address", async () => {
+  // The ceiling is lowered so the test does not have to hash 200 passwords:
+  // what matters is that the guard reserves its slots at admission, before any
+  // of the parallel attempts has failed.
+  const app = await fixture({ signinBurst: { maxAttempts: 10, windowMs: 5 * 60_000 } });
+  try {
+    const attempts = await Promise.all(Array.from({ length: 70 }, (_, index) =>
+      app.request("/api/session", { method: "POST", body: { username: FOUNDER.username, password: `wrong-${index}` } })));
+    const refused = attempts.filter(({ response }) => response.status === 429).length;
+    assert.ok(refused >= 5, `the burst guard must refuse part of 70 parallel attempts, refused ${refused}`);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a suspension that lands during a sign-in is neither undone nor bypassed", async () => {
+  const app = await fixture({ consoleKey: "k".repeat(40) });
+  try {
+    const created = await app.request("/api/accounts", { method: "POST", body: { email: "suspend.me@example.test", password: "teacher-secret", termsAccepted: true } });
+    assert.equal(created.response.status, 201);
+    const id = created.payload.account.id;
+    const [login, suspension] = await Promise.all([
+      app.request("/api/session", { method: "POST", body: { username: "suspend.me@example.test", password: "teacher-secret" } }),
+      fetch(`${app.base}/api/console/accounts/${id}`, {
+        method: "PATCH",
+        headers: { "X-Console-Key": "k".repeat(40), "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "suspended" })
+      })
+    ]);
+    assert.equal(suspension.status, 200);
+    const stored = JSON.parse(fs.readFileSync(path.join(app.dataDir, "accounts.json"), "utf8")).accounts[id];
+    assert.equal(stored.status, "suspended", "the sign-in must not write back a stale active account");
+    if (login.response.status === 200) {
+      const late = await app.request("/api/session", { token: login.payload.token });
+      assert.equal(late.response.status, 401, "a token issued around the suspension must not survive it");
+    }
+    const blocked = await app.request("/api/session", { method: "POST", body: { username: "suspend.me@example.test", password: "teacher-secret" } });
+    assert.notEqual(blocked.response.status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the founder role follows the account, not a name that can be freed", async () => {
+  const app = await fixture();
+  try {
+    const founder = await signIn(app.request);
+    assert.equal(founder.account.role, "admin");
+    const moved = await app.request("/api/account/profile", { method: "PUT", token: founder.token, body: { email: "moved.founder@example.test" } });
+    assert.equal(moved.response.status, 200);
+    const again = await app.request("/api/session", { method: "POST", body: { username: "moved.founder@example.test", password: FOUNDER.password } });
+    assert.equal(again.response.status, 200);
+    assert.equal(again.payload.account.role, "admin");
+    const squatter = await app.request("/api/accounts", {
+      method: "POST",
+      body: { username: FOUNDER.username, email: "squatter@example.test", password: "teacher-secret", termsAccepted: true }
+    });
+    assert.equal(squatter.response.status, 400);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a directory without its trailing slash is redirected, and static files revalidate", async () => {
+  const app = await fixture();
+  try {
+    const directory = await fetch(`${app.base}/assets/characters-refined`, { redirect: "manual" });
+    assert.equal(directory.status, 301);
+    assert.equal(directory.headers.get("location"), "./characters-refined/");
+    const behindRelay = new URL(directory.headers.get("location"), "https://www.thomaswunsche.com/classodyssey/assets/characters-refined");
+    assert.equal(behindRelay.pathname, "/classodyssey/assets/characters-refined/");
+
+    const first = await fetch(`${app.base}/src/odyssey.css`);
+    assert.equal(first.status, 200);
+    const etag = first.headers.get("etag");
+    assert.ok(etag, "a static file must carry a validator");
+    assert.ok(first.headers.get("last-modified"));
+    const revalidated = await fetch(`${app.base}/src/odyssey.css`, { headers: { "If-None-Match": etag } });
+    assert.equal(revalidated.status, 304);
+    assert.equal(await revalidated.text(), "");
+  } finally {
+    await app.close();
+  }
+});
+
+test("private directories and file-like paths never redirect, and validators follow the RFC", async () => {
+  const app = await fixture();
+  try {
+    // A redirect on a private directory would confirm that it exists.
+    for (const route of ["/.git", "/server/data", "/tests", "/assets"]) {
+      const response = await fetch(`${app.base}${route}`, { redirect: "manual" });
+      assert.equal(response.status, 404, `${route} must be a plain 404`);
+    }
+    // Only a directory the server would actually serve may redirect.
+    const directory = await fetch(`${app.base}/assets/characters-refined?x=1`, { redirect: "manual" });
+    assert.equal(directory.status, 301);
+    assert.equal(directory.headers.get("location"), "./characters-refined/?x=1");
+
+    // A file is not a directory, and /index.html keeps its query on the way to /.
+    assert.equal((await fetch(`${app.base}/index.html/`, { redirect: "manual" })).status, 404);
+    const root = await fetch(`${app.base}/index.html?ref=eleve`, { redirect: "manual" });
+    assert.equal(root.status, 301);
+    assert.equal(root.headers.get("location"), "./?ref=eleve");
+
+    const first = await fetch(`${app.base}/src/odyssey.css`);
+    const lastModified = first.headers.get("last-modified");
+    const etag = first.headers.get("etag");
+    assert.ok(lastModified && etag);
+    assert.equal((await fetch(`${app.base}/src/odyssey.css`, { headers: { "If-Modified-Since": lastModified } })).status, 304);
+    assert.equal((await fetch(`${app.base}/src/odyssey.css`, { headers: { "If-None-Match": "*" } })).status, 304);
+    const older = new Date(Date.parse(lastModified) - 60_000).toUTCString();
+    assert.equal((await fetch(`${app.base}/src/odyssey.css`, { headers: { "If-Modified-Since": older } })).status, 200);
+    // If-None-Match wins over a stale If-Modified-Since.
+    assert.equal((await fetch(`${app.base}/src/odyssey.css`, { headers: { "If-None-Match": etag, "If-Modified-Since": older } })).status, 304);
+
+    assert.equal((await fetch(`${app.base}/src/absent-module.mjs`)).headers.get("cache-control"), "no-store");
+
+    const notAllowed = await fetch(`${app.base}/index.html`, { method: "POST" });
+    assert.equal(notAllowed.status, 405);
+    assert.equal(notAllowed.headers.get("allow"), "GET, HEAD");
+
+    // An unparsable request target must be a 400, not an unhandled TypeError.
+    const status = await new Promise((resolve, reject) => {
+      const socket = net.connect(Number(new URL(app.base).port), "127.0.0.1", () => {
+        socket.write("GET http:// HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+      });
+      let raw = "";
+      socket.on("data", (chunk) => { raw += chunk; });
+      socket.on("end", () => resolve(Number(raw.split(" ")[1])));
+      socket.on("error", reject);
+    });
+    assert.equal(status, 400);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a deeply nested state body is refused instead of failing the writer", async () => {
+  const app = await fixture();
+  try {
+    const founder = await signIn(app.request);
+    const deep = `{"a":`.repeat(5000) + "1" + "}".repeat(5000);
+    const body = `{"revision":0,"classes":[],"events":[],"deep":${deep}}`;
+    const response = await fetch(`${app.base}/api/state`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "X-Session-Token": founder.token, Cookie: app.cookieFor(founder.token) },
+      body
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await app.request("/api/health")).response.status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a failing state write neither grows the backup folder nor loses the newest snapshot", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "class-odyssey-state-"));
+  try {
+    const api = createApi({ dataDir, founderUsername: FOUNDER.username, founderPassword: FOUNDER.password, maxBackups: 2 });
+    api.bootstrapAccounts();
+    const index = api.readAccounts();
+    const accountId = Object.keys(index.accounts)[0];
+    const directory = api.accountDirectory(accountId);
+    const state = (revision) => ({ revision, activeClassId: null, selectedPupilId: null, selectMode: false, selectedPupilIds: [], classes: [], events: [] });
+    const countBackups = () => fs.readdirSync(path.join(directory, "backups")).filter((name) => name.startsWith("state-")).length;
+
+    for (let revision = 1; revision <= 4; revision += 1) api.writeState(directory, state(revision));
+    assert.equal(countBackups(), 2);
+    assert.equal(api.readState(directory).revision, 4);
+
+    // A circular document cannot be serialised: the write fails, the caps must
+    // still hold and the newest usable snapshot must stay.
+    const circular = state(9);
+    circular.self = circular;
+    for (let attempt = 0; attempt < 6; attempt += 1) assert.throws(() => api.writeState(directory, circular));
+    assert.equal(countBackups(), 2);
+    assert.equal(api.readState(directory).revision, 4);
+
+    // A truncated state.json is recovered from the newest backup, and said so.
+    fs.writeFileSync(path.join(directory, "state.json"), "{ truncated");
+    assert.equal(api.readState(directory).revision, 4);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

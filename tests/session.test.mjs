@@ -41,13 +41,50 @@ test.beforeEach(() => {
   };
 });
 
+async function unlockWithPassword() {
+  respond = () => jsonResponse(200, { ok: true });
+  assert.equal((await session.verifyPassword("class-password")).ok, true);
+}
+
 test("signin stores only the current token/account and leaves the teacher gate locked", async () => {
   respond = () => jsonResponse(200, { token: "token-a", account: ACCOUNT });
   assert.equal((await session.signIn("teacher", "class-password")).ok, true);
   assert.deepEqual(session.getAccount(), ACCOUNT);
   assert.deepEqual(session.sessionHeaders(), { "X-Session-Token": "token-a" });
   assert.equal(session.isAdultUnlocked(), false);
-  session.unlockAdult();
+  await unlockWithPassword();
+  assert.equal(session.isAdultUnlocked(), true);
+});
+
+test("only a checked password opens the teacher gate, never stored data", async () => {
+  respond = () => jsonResponse(200, { token: "token-a", account: ACCOUNT });
+  await session.signIn("teacher", "class-password");
+  assert.equal("unlockAdult" in session, false);
+  store.set("classquest:adult", JSON.stringify({ accountId: ACCOUNT.id, until: Date.now() + 60 * 1000 }));
+  assert.equal(session.isAdultUnlocked(), false);
+  respond = () => jsonResponse(401, { error: "wrong username or password" });
+  assert.equal((await session.verifyPassword("guess")).ok, false);
+  assert.equal(session.isAdultUnlocked(), false);
+  await unlockWithPassword();
+  assert.equal(session.isAdultUnlocked(), true);
+  session.lockAdult();
+  assert.equal(session.isAdultUnlocked(), false);
+  assert.equal(store.has("classquest:adult"), false);
+});
+
+test("offline password checks pause after five misses in a row", async (t) => {
+  respond = () => jsonResponse(200, { token: "token-a", account: ACCOUNT });
+  await session.signIn("teacher", "class-password");
+  respond = () => { throw new Error("offline"); };
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  for (let miss = 0; miss < 5; miss += 1) assert.equal((await session.verifyPassword("guess")).error, "Wrong password.");
+  const paused = await session.verifyPassword("class-password");
+  assert.equal(paused.ok, false);
+  assert.match(paused.error, /Too many tries\. Wait 5 minutes/);
+  assert.equal(session.isAdultUnlocked(), false);
+  now += 5 * 60 * 1000;
+  assert.deepEqual(await session.verifyPassword("class-password"), { ok: true, offline: true });
   assert.equal(session.isAdultUnlocked(), true);
 });
 
@@ -145,7 +182,7 @@ test("a wrong teacher password does not expire a valid account session", async (
 test("teacher unlock state cannot follow a switch to another account", async () => {
   respond = () => jsonResponse(200, { token: "token-a", account: ACCOUNT });
   await session.signIn("teacher", "class-password");
-  session.unlockAdult();
+  await unlockWithPassword();
   assert.equal(session.isAdultUnlocked(), true);
   store.set(session.SESSION_KEY, JSON.stringify({ token: "token-b", account: { ...ACCOUNT, id: "account-b" } }));
   assert.equal(session.isAdultUnlocked(), false);
@@ -157,7 +194,7 @@ test("teacher access has a fixed thirty-minute deadline", async (t) => {
   await session.signIn("teacher", "class-password");
   let now = Date.now();
   t.mock.method(Date, "now", () => now);
-  session.unlockAdult();
+  await unlockWithPassword();
   const deadline = session.unlockUntil();
   assert.equal(deadline, now + 30 * 60 * 1000);
   now += 30 * 60 * 1000 - 1;
@@ -166,14 +203,6 @@ test("teacher access has a fixed thirty-minute deadline", async (t) => {
   now += 1;
   assert.equal(session.isAdultUnlocked(), false);
   assert.equal(session.isSignedIn(), true);
-});
-
-test("old long teacher grants are discarded", async () => {
-  respond = () => jsonResponse(200, { token: "token-a", account: ACCOUNT });
-  await session.signIn("teacher", "class-password");
-  store.set("classquest:adult", JSON.stringify({ accountId: ACCOUNT.id, until: Date.now() + 8 * 60 * 60 * 1000 }));
-  assert.equal(session.isAdultUnlocked(), false);
-  assert.equal(store.has("classquest:adult"), false);
 });
 
 test("offline password checks still reject stale account contexts", async () => {

@@ -220,7 +220,10 @@ document.addEventListener("click", async (event) => {
   const account = state.accounts.find((entry) => entry.id === state.selectedId);
   if (action && account && !state.busy) {
     if (action === "delete") {
-      await mutate(`/api/accounts/${account.id}`, { method: "DELETE", body: JSON.stringify({ confirmUsername: account.username }) }, "Compte supprimé.");
+      const typed = prompt(`Suppression définitive de ${account.username}, de ses classes et de ses sauvegardes.\nTapez son identifiant pour confirmer :`);
+      if (typed === null) return;
+      if (typed.trim() !== account.username) { alert("L’identifiant ne correspond pas : rien n’a été supprimé."); return; }
+      await mutate(`/api/accounts/${account.id}`, { method: "DELETE", body: JSON.stringify({ confirmUsername: typed.trim() }) }, "Compte supprimé.");
     }
     if (action === "status" && confirm(account.status === "suspended" ? `Réactiver ${account.username} ?` : `Suspendre ${account.username} et déconnecter ses sessions ?`)) {
       await mutate(`/api/accounts/${account.id}`, { method: "PATCH", body: JSON.stringify({ status: account.status === "suspended" ? "active" : "suspended" }) }, "Statut du compte mis à jour.");

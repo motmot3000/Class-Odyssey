@@ -25,7 +25,8 @@ fichiers `admin-console/`.
 Pour ouvrir la console aux autres appareils du réseau local, définir
 `CONSOLE_HOST=0.0.0.0`, puis ouvrir `http://<IP-LAN-DE-CET-ORDINATEUR>:5191`.
 Définir `CONSOLE_ALLOWED_CIDR` pour restreindre les IP clientes au sous-réseau
-local (par exemple `192.168.1.0/24`). `127.0.0.1:5191` reste accessible sur
+local (par exemple `192.168.1.0/24`, ou une plage IPv6 comme `fd00:1::/64` ;
+`CONSOLE_HOST=::` écoute aussi en IPv6). `127.0.0.1:5191` reste accessible sur
 le même ordinateur. Ne pas rediriger ce port depuis le routeur vers Internet.
 **Toute personne pouvant ouvrir cette adresse depuis le LAN peut agir en
 administrateur**, puisqu'aucun compte local n'est demandé. Par défaut le

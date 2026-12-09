@@ -55,6 +55,7 @@ async function fixture({ google = true, claims = googleClaims(), tokenStatus = 2
     base,
     tokenCalls,
     close: async () => {
+      server.closeAllConnections?.();
       await new Promise((resolve) => server.close(resolve));
       fs.rmSync(dataDir, { recursive: true, force: true });
     }
@@ -63,6 +64,13 @@ async function fixture({ google = true, claims = googleClaims(), tokenStatus = 2
 
 function cookieFrom(response) {
   return (response.headers.getSetCookie?.() || []).map((value) => value.split(";")[0]).join("; ");
+}
+
+// The exchange hands the browser the session's HttpOnly bind cookie.
+function bindFrom(response) {
+  const bind = response.headers.getSetCookie().find((value) => value.startsWith("classodyssey_bind="));
+  assert.match(bind, /; HttpOnly; SameSite=Strict;/);
+  return bind.split(";")[0];
 }
 
 async function startFlow(base) {
@@ -84,7 +92,9 @@ async function completeFlow(base, { state, cookie }, query = "") {
     redirect: "manual"
   });
   assert.equal(callback.status, 302);
-  return callback.headers.get("location");
+  // The browser keeps the OAuth cookie through the redirect; the exchange is
+  // only accepted for the browser that started the flow.
+  return { location: callback.headers.get("location"), cookie: cookieFrom(callback) || cookie };
 }
 
 test("Google sign-in creates an account from the verified email, then reuses it", async () => {
@@ -93,7 +103,7 @@ test("Google sign-in creates an account from the verified email, then reuses it"
     assert.deepEqual(await (await fetch(`${app.base}/api/config`)).json(), { google: true });
 
     const flow = await startFlow(app.base);
-    const location = await completeFlow(app.base, flow);
+    const { location, cookie } = await completeFlow(app.base, flow);
     assert.match(location, /^\/\?google_code=/);
     assert.equal(app.tokenCalls.length, 1);
     assert.match(app.tokenCalls[0].body, /code_verifier=/);
@@ -102,11 +112,12 @@ test("Google sign-in creates an account from the verified email, then reuses it"
     const code = new URL(location, app.base).searchParams.get("google_code");
     const exchanged = await fetch(`${app.base}/api/auth/google/exchange`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Cookie: cookie },
       body: JSON.stringify({ code })
     });
     assert.equal(exchanged.status, 200);
     const login = await exchanged.json();
+    const bind = bindFrom(exchanged);
     assert.equal(login.created, true);
     assert.equal(login.account.email, "marie.dupont@example.test");
     assert.equal(login.account.username, "marie.dupont@example.test");
@@ -116,7 +127,7 @@ test("Google sign-in creates an account from the verified email, then reuses it"
     assert.equal(login.account.terms, null);
     const accepted = await fetch(`${app.base}/api/account/terms`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", "X-Session-Token": login.token },
+      headers: { "Content-Type": "application/json", "X-Session-Token": login.token, Cookie: bind },
       body: "{}"
     });
     assert.equal(accepted.status, 200);
@@ -126,13 +137,13 @@ test("Google sign-in creates an account from the verified email, then reuses it"
     // Accepting twice keeps the first timestamp.
     const again = await (await fetch(`${app.base}/api/account/terms`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", "X-Session-Token": login.token },
+      headers: { "Content-Type": "application/json", "X-Session-Token": login.token, Cookie: bind },
       body: "{}"
     })).json();
     assert.equal(again.account.terms.acceptedAt, acceptedPayload.account.terms.acceptedAt);
 
     const teacherPassword = "short-but-private";
-    const headers = { "Content-Type": "application/json", "X-Session-Token": login.token };
+    const headers = { "Content-Type": "application/json", "X-Session-Token": login.token, Cookie: bind };
     const verifyBeforeSetup = await fetch(`${app.base}/api/session/verify`, {
       method: "POST", headers, body: JSON.stringify({ password: teacherPassword })
     });
@@ -159,37 +170,39 @@ test("Google sign-in creates an account from the verified email, then reuses it"
     // A code is single use.
     const replay = await fetch(`${app.base}/api/auth/google/exchange`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Cookie: cookie },
       body: JSON.stringify({ code })
     });
     assert.equal(replay.status, 400);
 
-    const session = await fetch(`${app.base}/api/session`, { headers: { "X-Session-Token": login.token } });
+    const session = await fetch(`${app.base}/api/session`, { headers: { "X-Session-Token": login.token, Cookie: bind } });
     assert.equal(session.status, 200);
 
     // Signing in again with the same email keeps the same account.
     const second = await completeFlow(app.base, await startFlow(app.base));
-    const secondCode = new URL(second, app.base).searchParams.get("google_code");
-    const secondLogin = await (await fetch(`${app.base}/api/auth/google/exchange`, {
+    const secondCode = new URL(second.location, app.base).searchParams.get("google_code");
+    const secondExchange = await fetch(`${app.base}/api/auth/google/exchange`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Cookie: second.cookie },
       body: JSON.stringify({ code: secondCode })
-    })).json();
+    });
+    const secondLogin = await secondExchange.json();
+    const secondHeaders = { ...headers, "X-Session-Token": secondLogin.token, Cookie: bindFrom(secondExchange) };
     assert.equal(secondLogin.account.id, login.account.id);
     assert.equal(secondLogin.account.teacherPasswordSetupRequired, false);
     const changePassword = await fetch(`${app.base}/api/session/password`, {
-      method: "PUT", headers: { ...headers, "X-Session-Token": secondLogin.token },
+      method: "PUT", headers: secondHeaders,
       body: JSON.stringify({ current: teacherPassword, next: "new-console-secret" })
     });
     assert.equal(changePassword.status, 200);
     const recovered = await fetch(`${app.base}/api/account/teacher-password/recover`, {
-      method: "PUT", headers: { ...headers, "X-Session-Token": secondLogin.token },
+      method: "PUT", headers: secondHeaders,
       body: JSON.stringify({ password: "recovered-console-secret" })
     });
     assert.equal(recovered.status, 200);
     assert.equal((await recovered.json()).account.googleOnly, true);
     const afterRecovery = await fetch(`${app.base}/api/session/verify`, {
-      method: "POST", headers: { ...headers, "X-Session-Token": secondLogin.token },
+      method: "POST", headers: secondHeaders,
       body: JSON.stringify({ password: "recovered-console-secret" })
     });
     assert.equal(afterRecovery.status, 200);
@@ -225,17 +238,18 @@ test("Google sign-in links an existing password account with the same email", as
     assert.equal(signup.status, 201);
     const created = await signup.json();
 
-    const location = await completeFlow(app.base, await startFlow(app.base));
-    const code = new URL(location, app.base).searchParams.get("google_code");
-    const login = await (await fetch(`${app.base}/api/auth/google/exchange`, {
+    const flow = await completeFlow(app.base, await startFlow(app.base));
+    const code = new URL(flow.location, app.base).searchParams.get("google_code");
+    const exchanged = await fetch(`${app.base}/api/auth/google/exchange`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Cookie: flow.cookie },
       body: JSON.stringify({ code })
-    })).json();
+    });
+    const login = await exchanged.json();
     assert.equal(login.account.id, created.account.id);
     assert.equal(login.account.googleOnly, false);
     const deniedRecovery = await fetch(`${app.base}/api/account/teacher-password/recover`, {
-      method: "PUT", headers: { "X-Session-Token": login.token, "Content-Type": "application/json" },
+      method: "PUT", headers: { "X-Session-Token": login.token, Cookie: bindFrom(exchanged), "Content-Type": "application/json" },
       body: JSON.stringify({ password: "replacement-secret" })
     });
     assert.equal(deniedRecovery.status, 403);
@@ -255,8 +269,8 @@ test("Google callback rejects a missing state and an unverified email", async ()
     const unverified = await fixture({ claims: googleClaims({ email_verified: false }) });
     try {
       const flow = await startFlow(unverified.base);
-      const location = await completeFlow(unverified.base, flow);
-      assert.match(location, /google_error=email/);
+      const callback = await completeFlow(unverified.base, flow);
+      assert.match(callback.location, /google_error=email/);
     } finally {
       await unverified.close();
     }
@@ -288,4 +302,28 @@ test("id token claims are validated against issuer, audience and expiry", () => 
   assert.equal(claimsProblem(googleClaims({ aud: "other-client" }), CLIENT_ID), "audience");
   assert.equal(claimsProblem(googleClaims({ exp: 1 }), CLIENT_ID), "expired");
   assert.equal(claimsProblem(googleClaims({ email_verified: false }), CLIENT_ID), "email");
+});
+
+test("a Google exchange code is refused outside the browser that started the flow", async () => {
+  const app = await fixture();
+  try {
+    const flow = await completeFlow(app.base, await startFlow(app.base));
+    const code = new URL(flow.location, app.base).searchParams.get("google_code");
+    assert.ok(code);
+    // A victim opening the attacker's code in their own browser has no cookie.
+    const stolen = await fetch(`${app.base}/api/auth/google/exchange`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code })
+    });
+    assert.equal(stolen.status, 400);
+    const legit = await fetch(`${app.base}/api/auth/google/exchange`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: flow.cookie },
+      body: JSON.stringify({ code })
+    });
+    assert.equal(legit.status, 200);
+  } finally {
+    await app.close();
+  }
 });

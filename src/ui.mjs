@@ -5,6 +5,7 @@
 import { getShopItems, isEliminated, xpProgress, SHOP_ITEMS } from "./domain.mjs";
 import { renderCoinIcon, renderHeartIcon } from "./avatar.mjs";
 import { t, tItem, getLang, translateMessage } from "./i18n.mjs";
+import { titleItem, titleTier, titleBackdrop, titleTag } from "./title-tag.mjs";
 
 export function escapeHtml(value) {
   return String(value)
@@ -76,11 +77,12 @@ export function renderXpBar(pupil, { showLabel = true } = {}) {
 }
 
 export function renderMoney(amount) {
-  return `<span class="money" aria-label="${t("app.aria.coins", { amount })}">${renderCoinIcon()}<strong>${amount}</strong></span>`;
+  const label = amount === 1 ? t("app.aria.coins.one") : t("app.aria.coins", { amount });
+  return `<span class="money" role="img" aria-label="${label}">${renderCoinIcon()}<strong>${amount}</strong></span>`;
 }
 
 export function renderLevel(level) {
-  return `<span class="level" aria-label="${t("app.aria.level", { level })}"><span class="level-word">${t("common.levelShort")}</span><strong>${level}</strong></span>`;
+  return `<span class="level" role="img" aria-label="${t("app.aria.level", { level })}"><span class="level-word">${t("common.levelShort")}</span><strong>${level}</strong></span>`;
 }
 
 export function getItemName(type, id) {
@@ -92,17 +94,11 @@ export function getItemName(type, id) {
  * 1-5 tier used for colour, ornament and the backdrop behind the character.
  */
 export function titleItemOf(pupil) {
-  const titles = getShopItems("title");
-  return titles.find((item) => item.id === pupil?.title) || titles[0];
+  return titleItem(pupil?.title);
 }
 
 export function titleTierOf(pupil) {
-  const level = titleItemOf(pupil)?.minLevel || 1;
-  if (level >= 8) return 5;
-  if (level >= 6) return 4;
-  if (level >= 4) return 3;
-  if (level >= 2) return 2;
-  return 1;
+  return titleTier(titleItemOf(pupil));
 }
 
 export function titleBackdropAttributes(pupil) {
@@ -110,32 +106,13 @@ export function titleBackdropAttributes(pupil) {
   return `data-title-tier="${titleTierOf(pupil)}" data-title-id="${escapeHtml(item?.id || "rookie")}"`;
 }
 
-/* Decorative layers around the hero. Each title decides in CSS which layers it
- * lights up (aura, orbit, side flourishes, emblems, particles, floor), so early
- * titles stay quiet and later ones accumulate ornament. None of them sits on
- * the character: they frame it from the sides, the floor and above the head. */
 export function renderTitleBackdrop() {
-  return ["halo", "orbit", "flourish", "emblem", "sparkles", "frame"]
-    .map((layer) => `<span class="title-${layer}" aria-hidden="true"></span>`)
-    .join("");
+  return titleBackdrop();
 }
 
 export function renderTitle(pupil, { labelled = false } = {}) {
   const item = titleItemOf(pupil);
-  const tier = titleTierOf(pupil);
-  const ornament = `<svg class="title-ornament" viewBox="0 0 48 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <path class="orn-base" d="M2 16h22"/>
-    <path class="orn-gem" d="m26 16 4-4 4 4-4 4z"/>
-    ${tier >= 2 ? '<path class="orn-leaf" d="M9 16c1-4 4-6 8-6"/><path class="orn-leaf" d="M9 16c1 4 4 6 8 6"/>' : ""}
-    ${tier >= 3 ? '<path class="orn-star" d="m14 3 1.7 3.3 3.6.5-2.6 2.5.6 3.6L14 11.3l-3.3 1.6.6-3.6-2.6-2.5 3.6-.5z"/>' : ""}
-    ${tier >= 4 ? '<path class="orn-crown" d="M5 11l3-6 4 3.5L16 4l3 7z"/>' : ""}
-    ${tier >= 5 ? '<path class="orn-rays" d="M30 2l2 5M37 1l1 5M44 4l-2 4"/><circle class="orn-dot" cx="33" cy="21" r="1.3"/><circle class="orn-dot" cx="39" cy="23" r="1.1"/><circle class="orn-dot" cx="45" cy="19" r="1"/>' : ""}
-  </svg>`;
-  return `<span class="hero-title-tag title-${escapeHtml(item.id)}" data-title-tier="${tier}" data-title-id="${escapeHtml(item.id)}" ${labelled ? 'data-title-labelled' : ''}>
-    ${labelled ? `<span class="hero-title-label">${t('modal.type.title')}</span>` : ''}
-    ${labelled && tier >= 2 ? '<span class="title-glyph" aria-hidden="true"></span>' : ''}
-    <span class="hero-title-ribbon">${ornament}<span class="hero-title-name">${escapeHtml(tItem(item,'name'))}</span>${ornament}</span>
-  </span>`;
+  return titleTag(item, tItem(item, 'name'), { label: labelled ? t('modal.type.title') : null });
 }
 
 export function statusClass(pupil) {
@@ -152,6 +129,11 @@ export function gearOf(pupil) {
     [t("app.gear.hat"), getItemName("hat", pupil.hat)],
     [t("app.gear.hair"), getItemName("hair", pupil.hair)],
     [t("app.gear.hairColor"), getItemName("hairColor", pupil.hairColor || "brown-hair")],
+    [t("app.gear.eyeColor"), getItemName("eyeColor", pupil.eyeColor || "brown-eyes")],
+    [t("app.gear.accessory"), getItemName("accessory", pupil.accessory || "no-accessory")],
+    [t("app.gear.weapon"), getItemName("weapon", pupil.weapon || "no-weapon")],
+    [t("app.gear.shield"), getItemName("shield", pupil.shield || "no-shield")],
+    [t("app.gear.shoes"), getItemName("shoes", pupil.shoes || "classic-shoes")],
     [t("app.gear.pet"), getItemName("pet", pupil.pet || "no-pet")],
     [t("app.gear.skin"), getItemName("tone", pupil.skinTone)]
   ];
@@ -194,6 +176,6 @@ export function getItemRarity(item) {
 }
 
 export function getItemTier(item) {
-  const tiers = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
-  return tiers[Math.min(10, Math.max(1, item.minLevel)) - 1];
+  const tiers = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV"];
+  return tiers[Math.min(tiers.length, Math.max(1, item.minLevel)) - 1];
 }

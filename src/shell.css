@@ -57,8 +57,6 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .lvl-seal { flex: none; }
 .rune-card.is-out { opacity: 1; }
 .rune-card.is-out .hero-fig { filter: grayscale(1); }
-.out-tag { color: var(--void); font-weight: 700; }
-:root[data-theme="light"] .out-tag { color: white; }
 .picker { padding: var(--s5) 0; }
 .picker-card strong { overflow-wrap: anywhere; max-width: 100%; }
 .picker-card .level { font-size: 13px; }
@@ -125,119 +123,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .shop-thumb:hover { border-color: var(--cyan); }
 .shop-thumb .item-art { width: 112px; height: 112px; object-fit: contain; }
 .shop-thumb .item-tier { position: absolute; top: 8px; right: 8px; }
-.title-chip, .hero-title-tag { color: var(--amber); font-family: var(--font-display); font-weight: 600; overflow-wrap: anywhere; }
-.title-chip { font-size: 16px; }
-
-/* Earned titles are a prestige ladder. The tag takes its colours from the same
- * per-title palette as the backdrop (--t-main / --t-accent, see odyssey.css):
- *   tier 1  quiet, muted lettering
- *   tier 2  coloured lettering and ornaments, a small crest on the plaque
- *   tier 3  wider ornaments, spaced lettering, a soft glow
- *   tier 4  gilded two-tone lettering between rules, a framed plaque
- *   tier 5  shimmering lettering, a radiant plaque with corner brackets */
-.hero-title-tag {
-  --t-text: color-mix(in srgb, var(--t-main, #8a9a8c) 72%, var(--ink));
-  --t-text-2: color-mix(in srgb, var(--t-accent, #c3cdbf) 62%, var(--ink));
-  display: block;
-  color: var(--t-text);
-  font-size: 20px;
-  line-height: 1.2;
-  text-align: center;
-}
-:root[data-theme="light"] .hero-title-tag {
-  --t-text: color-mix(in srgb, var(--t-main, #8a9a8c) 56%, var(--ink));
-  --t-text-2: color-mix(in srgb, var(--t-accent, #c3cdbf) 44%, var(--ink));
-}
-.hero-title-label { display: block; margin-bottom: 8px; font: 600 11px/1.3 var(--font-ui); text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
-.hero-title-ribbon { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; position: relative; isolation: isolate; }
-/* The name keeps its width; the ornaments give way first on narrow plaques. */
-.hero-title-name { flex: 0 0 auto; max-width: 100%; overflow-wrap: anywhere; }
-.title-ornament { width: 26px; height: 22px; flex: 0 1 auto; min-width: 10px; opacity: .9; }
-.title-ornament:last-child { transform: scaleX(-1); }
-.title-ornament .orn-gem { fill: currentColor; }
-.title-ornament .orn-dot { fill: currentColor; stroke: none; }
-
-/* Crest: the title's emblem, shown on the plaque from tier 2 upward. */
-.title-glyph {
-  display: block; width: 30px; height: 30px; margin: 0 auto 8px;
-  background: linear-gradient(180deg, var(--t-text-2), var(--t-text));
-  -webkit-mask: var(--title-emblem) center / contain no-repeat;
-  mask: var(--title-emblem) center / contain no-repeat;
-}
-.hero-title-tag[data-title-tier="3"] .title-glyph { width: 34px; height: 34px; }
-.hero-title-tag[data-title-tier="4"] .title-glyph { width: 40px; height: 40px; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--t-main) 45%, transparent)); }
-.hero-title-tag[data-title-tier="5"] .title-glyph { width: 46px; height: 46px; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--t-main) 60%, transparent)); }
-
-/* 1 · quiet */
-.hero-title-tag[data-title-tier="1"] { --t-text: color-mix(in srgb, var(--t-main, #8a9a8c) 50%, var(--ink-2)); }
-.hero-title-tag[data-title-tier="1"] .title-ornament { width: 20px; opacity: .55; }
-
-/* 3 · spaced lettering with a soft glow */
-.hero-title-tag[data-title-tier="3"] .title-ornament,
-.hero-title-tag[data-title-tier="4"] .title-ornament,
-.hero-title-tag[data-title-tier="5"] .title-ornament { width: 36px; height: 28px; }
-.hero-title-tag[data-title-tier="3"] .hero-title-name { letter-spacing: .04em; text-shadow: 0 0 12px color-mix(in srgb, var(--t-main) 38%, transparent); }
-
-/* 4-5 · gilded two-tone lettering between fine rules */
-.hero-title-tag[data-title-tier="4"] .title-ornament,
-.hero-title-tag[data-title-tier="5"] .title-ornament { color: var(--t-text-2); }
-.hero-title-tag[data-title-tier="4"] .hero-title-name,
-.hero-title-tag[data-title-tier="5"] .hero-title-name {
-  padding-block: 4px;
-  letter-spacing: .06em;
-  border-block: 1px solid color-mix(in srgb, var(--t-text) 45%, transparent);
-  background: linear-gradient(90deg, var(--t-text), var(--t-text-2) 50%, var(--t-text)) 0 0 / 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--t-main) 40%, transparent));
-}
-.hero-title-tag[data-title-tier="5"] .hero-title-name { animation: title-shine 7s linear infinite; filter: drop-shadow(0 0 10px color-mix(in srgb, var(--t-main) 55%, transparent)); }
-@keyframes title-shine { to { background-position: 200% 0; } }
-
-/* 5 · radiant glow behind the name */
-.hero-title-tag[data-title-tier="5"] .hero-title-ribbon::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -14px -22px;
-  border-radius: 999px;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--t-main) 34%, transparent), transparent 78%);
-  pointer-events: none;
-}
-
-/* Plaque (hero sheet, dressing room, shop preview) */
-.hero-title-tag[data-title-labelled] { padding: 16px 10px; font-size: clamp(26px,2.6vw,36px); background: var(--slate); border-block: 1px solid var(--line-2); position: relative; }
-.hero-title-tag[data-title-labelled] .title-ornament { width: 44px; height: 32px; }
-.hero-title-tag[data-title-tier="2"][data-title-labelled],
-.hero-title-tag[data-title-tier="3"][data-title-labelled] { border-block-color: color-mix(in srgb, var(--t-main) 38%, var(--line-2)); }
-.hero-title-tag[data-title-tier="4"][data-title-labelled] {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--t-main) 14%, var(--slate)), var(--slate));
-  border-block-color: color-mix(in srgb, var(--t-main) 55%, transparent);
-}
-.hero-title-tag[data-title-tier="5"][data-title-labelled] {
-  background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--t-main) 22%, var(--slate)), var(--slate) 72%);
-  border-block-color: color-mix(in srgb, var(--t-accent) 55%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t-main) 38%, transparent), 0 0 26px color-mix(in srgb, var(--t-main) 18%, transparent);
-}
-/* Corner brackets on the plaque from tier 4, gilded at tier 5. */
-.hero-title-tag[data-title-tier="4"][data-title-labelled]::before,
-.hero-title-tag[data-title-tier="4"][data-title-labelled]::after,
-.hero-title-tag[data-title-tier="5"][data-title-labelled]::before,
-.hero-title-tag[data-title-tier="5"][data-title-labelled]::after {
-  content: "";
-  position: absolute;
-  width: 16px; height: 16px;
-  border-style: solid;
-  border-color: color-mix(in srgb, var(--t-text) 70%, transparent);
-  pointer-events: none;
-}
-.hero-title-tag[data-title-tier="4"][data-title-labelled]::before,
-.hero-title-tag[data-title-tier="5"][data-title-labelled]::before { top: 6px; left: 6px; border-width: 1.5px 0 0 1.5px; }
-.hero-title-tag[data-title-tier="4"][data-title-labelled]::after,
-.hero-title-tag[data-title-tier="5"][data-title-labelled]::after { bottom: 6px; right: 6px; border-width: 0 1.5px 1.5px 0; }
-.hero-title-tag[data-title-tier="5"][data-title-labelled]::before,
-.hero-title-tag[data-title-tier="5"][data-title-labelled]::after { width: 22px; height: 22px; border-color: var(--t-text-2); }
+/* The previewed item carries a mark, not only an amber frame. */
+.shop-thumb[aria-pressed="true"]::before { content: ""; position: absolute; top: 10px; left: 10px; width: 8px; height: 8px; border: 4px solid var(--amber); transform: rotate(45deg); }
 
 .rune-card-title { padding: 0 10px 10px; position: relative; z-index: 2; }
 .workshop-identity { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 14px; }
@@ -447,7 +334,8 @@ html[lang="en"] #lang-toggle .lang-flag-fr { display: block; }
 .level { display: inline-flex; align-items: baseline; gap: 4px; width: fit-content; padding: 2px 8px; color: var(--rank, var(--cyan)); background: var(--rank-dim, var(--cyan-soft)); border: 1px solid var(--line-2); border-radius: var(--r-sm, 4px); }
 .level-word { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
 .level strong { font-family: var(--font-display); font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; }
-.out-badge { position: absolute; inset: auto 12px 12px; padding: 4px 8px; text-align: center; color: #fff; background: var(--hp); border-radius: var(--r-sm, 4px); }
+/* White on the coral HP chip measured 2.73:1; the page ground reads at 6.40:1. */
+.out-badge { position: absolute; inset: auto 12px 12px; padding: 4px 8px; text-align: center; color: var(--void); background: var(--hp); border-radius: var(--r-sm, 4px); }
 
 .dialog {
   position: relative;
@@ -488,6 +376,7 @@ dialog.dialog:not([open]) { display: none; }
 .target-actions .btn:hover:not(:disabled) { border-color: var(--cyan-2); background: var(--cyan-soft); }
 .target-actions .btn.is-active { background: var(--selected); color: var(--on-selected); border-color: var(--selected); }
 .rune-card-foot .rune-act { background: transparent; color: var(--cyan-2); }
+.hero-row-acts .rune-act { min-height: 44px; min-width: 44px; }
 .rune-card-foot .rune-act:hover { background: var(--cyan-soft); color: var(--ink); }
 .rune-card-foot .rune-act:active { background: var(--selected); color: var(--on-selected); }
 .picker h1[tabindex="-1"]:focus { outline: none; }
@@ -503,6 +392,8 @@ dialog.dialog:not([open]) { display: none; }
 .teacher-console-tab span { writing-mode: vertical-rl; font: 700 14px/1.2 var(--font-ui); letter-spacing: .04em; }
 .teacher-console-tab:hover { background: var(--cyan-soft); border-color: var(--cyan); }
 .teacher-console-tab:focus-visible { outline-offset: -4px; }
+/* The tab is fixed over the right edge at every width: keep the page clear of it. */
+.teacher-console-tab ~ main { padding-right: max(calc(52px + var(--s2, 8px)), env(safe-area-inset-right)); }
 .teacher-console-dialog {
   position: fixed; inset: 0 0 0 auto; margin: 0;
   width: min(480px,calc(100vw - 52px)); max-width: none;
@@ -560,7 +451,8 @@ body[data-teacher-panel="open"] .teacher-console-tab { z-index: 46; right: min(4
 .teacher-target { margin-block: 12px; }
 
 /* One navigation row on every screen; the logo returns to the class roster. */
-.topbar:not(.topbar-welcome) { flex-wrap: nowrap; }
+/* A long class name used to stretch the bar to 166 px and push it sideways. */
+.topbar:not(.topbar-welcome) { flex-wrap: wrap; }
 .brand-home { display: flex; align-items: center; min-height: 44px; border: 0; background: none; padding: 0; cursor: pointer; }
 .topbar:not(.topbar-welcome) .top-end { width: auto; flex: 0 0 auto; flex-wrap: nowrap; margin-left: auto; }
 @media (max-width: 720px) {
@@ -574,8 +466,13 @@ body[data-teacher-panel="open"] .teacher-console-tab { z-index: 46; right: min(4
   .topbar:not(.topbar-welcome) .top-end > .ghost[data-action="show-rules"] { width: auto; gap: 4px; }
   .topbar:not(.topbar-welcome) .top-end > .ghost[data-action="show-rules"] > span { display: inline; }
   .topbar:not(.topbar-welcome) .tablet-tools > summary { width: 40px; padding: 8px; }
+  /* The fixed console tab sits over the right edge: keep the page clear of it
+     so it never covers the search field or a hero action. */
+  .page, .single { padding-right: max(calc(52px + var(--s2, 8px)), env(safe-area-inset-right)); }
 }
-@media (max-width: 359px) {
+/* Below this width the labelled rules button no longer fits next to the class
+ * picker: the row overflowed by ~20 px and pushed the button off screen. */
+@media (max-width: 419px) {
   .topbar:not(.topbar-welcome) .top-end > .ghost[data-action="show-rules"] { width: 40px; }
   .topbar:not(.topbar-welcome) .top-end > .ghost[data-action="show-rules"] > span { display: none; }
 }
@@ -667,9 +564,6 @@ body[data-teacher-panel="open"] .teacher-console-tab { z-index: 46; right: min(4
   border-top: 0;
   background: linear-gradient(0deg, rgba(231, 233, 223, 0.9), rgba(231, 233, 223, 0));
   color: #566552;
-}
-:root[data-theme="dark"] #app[data-view="welcome"] .app-footer {
-  background: linear-gradient(0deg, rgba(16, 27, 32, 0.86), rgba(16, 27, 32, 0));
 }
 
 /* ---------- Legal documents ---------- */

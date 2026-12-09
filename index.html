@@ -21,8 +21,8 @@
       } catch { /* Storage may be unavailable in private browsing. */ }
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Class Odyssey — Gamifiez vos leçons d'anglais (7P-8P)</title>
-    <meta name="description" content="Des héros nominatifs, de l'XP, des niveaux et des récompenses pour motiver vos élèves d'anglais (7P-8P). Bêta gratuite, compte enseignant." />
+    <title>Class Odyssey — Gamification en classe : héros et XP</title>
+    <meta name="description" content="Gamification (ludification) de la classe : un héros 3D par élève, de l’XP et des récompenses. Pensé pour les cours d’anglais (7P-8P), gratuit en bêta." />
     <link rel="canonical" href="https://classodyssey.com/" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
     <meta name="google-site-verification" content="xBRTmLLMDDJeP_Y9gOJunCa0lFoj78k1ll08LyED4HM" />
@@ -34,8 +34,8 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Class Odyssey" />
     <meta property="og:locale" content="fr_CH" />
-    <meta property="og:title" content="Class Odyssey — Gamifiez vos leçons d'anglais (7P-8P)" />
-    <meta property="og:description" content="Des héros nominatifs, de l'XP, des niveaux et des récompenses pour motiver vos élèves d'anglais (7P-8P). Bêta gratuite, compte enseignant." />
+    <meta property="og:title" content="Class Odyssey — Gamification en classe : héros et XP" />
+    <meta property="og:description" content="Gamification (ludification) de la classe : un héros 3D par élève, de l’XP et des récompenses. Pensé pour les cours d’anglais (7P-8P), gratuit en bêta." />
     <meta property="og:url" content="https://classodyssey.com/" />
     <meta property="og:image" content="https://classodyssey.com/assets/brand/preview/class-odyssey-og-1200x630.png" />
     <meta property="og:image:type" content="image/png" />
@@ -44,8 +44,8 @@
     <meta property="og:image:alt" content="Class Odyssey : une vallée verdoyante et un sentier de pierre, univers d'aventure des leçons d'anglais." />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Class Odyssey — Gamifiez vos leçons d'anglais (7P-8P)" />
-    <meta name="twitter:description" content="Des héros nominatifs, de l'XP, des niveaux et des récompenses pour motiver vos élèves d'anglais (7P-8P). Bêta gratuite, compte enseignant." />
+    <meta name="twitter:title" content="Class Odyssey — Gamification en classe : héros et XP" />
+    <meta name="twitter:description" content="Gamification (ludification) de la classe : un héros 3D par élève, de l’XP et des récompenses. Pensé pour les cours d’anglais (7P-8P), gratuit en bêta." />
     <meta name="twitter:image" content="https://classodyssey.com/assets/brand/preview/class-odyssey-og-1200x630.png" />
     <meta name="twitter:image:alt" content="Class Odyssey : une vallée verdoyante et un sentier de pierre, univers d'aventure des leçons d'anglais." />
 
@@ -54,25 +54,35 @@
         "@context": "https://schema.org",
         "@graph": [
           {
+            "@type": "Organization",
+            "@id": "https://classodyssey.com/#organization",
+            "name": "Class Odyssey",
+            "url": "https://classodyssey.com/",
+            "logo": { "@type": "ImageObject", "url": "https://classodyssey.com/assets/brand/png/class-odyssey-emblem-light-512.png", "width": 512, "height": 512 },
+            "sameAs": ["https://github.com/motmot3000/Class-Odyssey"],
+            "founder": { "@id": "https://classodyssey.com/#author" }
+          },
+          {
+            "@type": "Person",
+            "@id": "https://classodyssey.com/#author",
+            "name": "Thomas Wünsche"
+          },
+          {
             "@type": "WebSite",
             "@id": "https://classodyssey.com/#website",
             "url": "https://classodyssey.com/",
             "name": "Class Odyssey",
-            "description": "Application de gamification des leçons d'anglais pour les classes 7P-8P : héros nominatifs, XP, niveaux, récompenses.",
+            "alternateName": ["ClassOdyssey"],
+            "description": "Application de gamification (ludification) de la classe : héros 3D, XP, niveaux et récompenses. Pensée pour les cours d'anglais de 7P-8P.",
             "inLanguage": ["fr", "en"],
-            "publisher": { "@id": "https://classodyssey.com/#publisher" }
-          },
-          {
-            "@type": "Person",
-            "@id": "https://classodyssey.com/#publisher",
-            "name": "Thomas Wünsche"
+            "publisher": { "@id": "https://classodyssey.com/#organization" }
           },
           {
             "@type": "WebApplication",
             "@id": "https://classodyssey.com/#app",
             "name": "Class Odyssey",
             "url": "https://classodyssey.com/",
-            "description": "Des héros nominatifs, de l'XP, des niveaux et des récompenses pour motiver vos élèves d'anglais (7P-8P).",
+            "description": "Application web de gamification de classe : chaque élève a un héros 3D, gagne de l'XP, monte de niveau et dépense des pièces virtuelles. Conçue pour les cours d'anglais de 7P-8P.",
             "applicationCategory": "EducationalApplication",
             "operatingSystem": "Web",
             "browserRequirements": "JavaScript",
@@ -80,35 +90,58 @@
             "isAccessibleForFree": true,
             "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CHF" },
             "audience": { "@type": "EducationalAudience", "educationalRole": "teacher" },
-            "publisher": { "@id": "https://classodyssey.com/#publisher" }
+            "screenshot": "https://classodyssey.com/assets/gamification/class-board-fr.webp",
+            "featureList": [
+              "Un héros 3D par élève",
+              "XP et niveaux attribués par l'enseignant",
+              "Boutique en pièces virtuelles",
+              "Affichage de la classe en grille, liste ou classement",
+              "Console enseignant protégée",
+              "Interface en français et en anglais"
+            ],
+            "publisher": { "@id": "https://classodyssey.com/#organization" }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              { "@type": "Question", "name": "Class Odyssey est-il gratuit ?", "acceptedAnswer": { "@type": "Answer", "text": "Oui, l’accès est gratuit pendant la bêta." } },
+              { "@type": "Question", "name": "Mes élèves ont-ils besoin d’un compte ?", "acceptedAnswer": { "@type": "Answer", "text": "Non. Tout se pilote depuis le compte de l’enseignant et la classe se projette au tableau : les élèves n’ont ni compte ni appareil à utiliser." } },
+              { "@type": "Question", "name": "Quelles données sont enregistrées sur les élèves ?", "acceptedAnswer": { "@type": "Answer", "text": "Le prénom, le personnage choisi, son apparence, le niveau, l’XP, les points de vie, les pièces et les achats. Le prénom est la seule donnée d’identification requise. Les données sont hébergées en Suisse." } },
+              { "@type": "Question", "name": "Pour quelles classes Class Odyssey est-il conçu ?", "acceptedAnswer": { "@type": "Answer", "text": "Pour les cours d’anglais de 7P-8P, avec des élèves d’environ 11 à 13 ans. Les mécaniques (XP, niveaux, pièces) ne sont pas propres à une discipline." } },
+              { "@type": "Question", "name": "Le code de Class Odyssey est-il ouvert ?", "acceptedAnswer": { "@type": "Answer", "text": "Oui. Le code et la documentation sont sous licence MIT sur GitHub ; les médias tiers ont des droits distincts." } }
+            ]
           }
         ]
       }
     </script>
 
     <link rel="icon" href="./assets/brand/icons/favicon-light.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="48x48" href="./assets/brand/icons/favicon-light-48.png" />
     <link rel="icon" type="image/svg+xml" href="./assets/brand/icons/favicon-light.svg" />
     <link rel="apple-touch-icon" href="./assets/brand/icons/apple-touch-icon-light.png" sizes="180x180" />
     <link rel="manifest" href="./assets/brand/icons/site.webmanifest" />
     <link rel="stylesheet" href="./src/fonts.css" />
     <link rel="stylesheet" href="./src/odyssey.css" />
+    <link rel="stylesheet" href="./src/titles.css" />
     <link rel="stylesheet" href="./src/brand.css" />
     <link rel="stylesheet" href="./src/shell.css" />
     <link rel="stylesheet" href="./src/welcome.css" />
+    <noscript><style>#app:empty { min-height: 0; }</style></noscript>
     <link rel="stylesheet" href="./src/tour.css" />
     <!-- Consentement cookies : rien n'est déposé avant un choix explicite. -->
     <link rel="stylesheet" href="./assets/consent/cookies.css" />
     <script>
-      // Aligne la bannière ET le panneau cookies sur la langue de l'app.
-      // Forcer aussi "fr" évite que tarteaucitron suive la langue du navigateur.
+      // Aligne la bannière ET le panneau cookies sur la langue de l'app, choisie
+      // comme dans initLanguage (src/i18n.mjs) : langue enregistrée, sinon celle
+      // du navigateur, sinon celle de la page. Forcer la langue évite que
+      // tarteaucitron, livré ici en fr et en seulement, applique sa propre détection.
       (function () {
-        try {
-          var stored = localStorage.getItem("classquest.lang");
-          var lang = (stored || document.documentElement.lang || "fr").slice(0, 2).toLowerCase();
-          window.tarteaucitronForceLanguage = lang === "en" ? "en" : "fr";
-        } catch (error) {
-          window.tarteaucitronForceLanguage = "fr";
-        }
+        var nav = String(navigator.language || "").toLowerCase();
+        var fromBrowser = nav ? (nav.indexOf("fr") === 0 ? "fr" : "en") : "";
+        var stored = null;
+        try { stored = localStorage.getItem("classquest.lang"); } catch (error) { /* storage unavailable */ }
+        var lang = stored || fromBrowser || document.documentElement.lang || "fr";
+        window.tarteaucitronForceLanguage = lang === "en" ? "en" : "fr";
       })();
     </script>
     <script src="./assets/consent/tarteaucitron/tarteaucitron.js"></script>
@@ -124,6 +157,147 @@
     </noscript>
     <!-- Static, light entry screen: landscape, invitation and account form. -->
     <div id="app"></div>
+    <!-- Présentation statique : visible sans JavaScript, lue par les moteurs de recherche, masquée une fois connecté. -->
+    <section class="landing-info" id="presentation" lang="fr" aria-labelledby="landing-title-fr">
+      <div class="landing-inner">
+        <header class="landing-head">
+          <p class="landing-kicker">Gamification de classe</p>
+          <h2 id="landing-title-fr">Class Odyssey, en bref</h2>
+          <p class="landing-lead"><strong>Class Odyssey</strong> est une application web de gamification (ou ludification) pour la classe. Chaque élève a un héros à son nom, gagne de l’XP, monte de niveau et dépense des pièces virtuelles dans une boutique. L’enseignant pilote tout depuis une console protégée, et la classe se projette au tableau. Conçue pour les cours d’anglais de 7P-8P, elle convient à n’importe quelle discipline.</p>
+        </header>
+
+        <ul class="landing-tiles">
+          <li><h3>Un héros par élève</h3><p>Prénom, niveau, points de vie, pièces et portrait en 3D : chacun se reconnaît d’un coup d’œil, même projeté au tableau.</p></li>
+          <li><h3>De l’XP en deux clics</h3><p>Récompensez un élève, un groupe ou toute la classe sans interrompre le cours. Les niveaux montrent le chemin parcouru.</p></li>
+          <li><h3>Une boutique de pièces virtuelles</h3><p>Tenues, chapeaux, compagnons, titres : chaque élève choisit comment personnaliser son héros. Aucun argent réel.</p></li>
+          <li><h3>Trois affichages de la classe</h3><p>Grille, liste compacte ou classement à l’expérience : à chaque classe son affichage.</p></li>
+          <li><h3>Une console protégée</h3><p>Les contrôles de l’enseignant se verrouillent d’eux-mêmes après trente minutes, pour limiter les manipulations en classe.</p></li>
+          <li><h3>Français et anglais</h3><p>Interface bilingue, thèmes clair et sombre, visite guidée au premier lancement.</p></li>
+        </ul>
+
+        <div class="landing-cols">
+          <div>
+            <h3>Comment commencer</h3>
+            <ol>
+              <li>Créez votre compte enseignant, avec une adresse e-mail ou Google.</li>
+              <li>Créez une classe et ajoutez vos élèves : un prénom suffit.</li>
+              <li>Donnez la première XP et projetez la classe au tableau.</li>
+            </ol>
+            <p>Les élèves n’ont ni compte ni appareil à utiliser. L’accès est gratuit pendant la bêta, les données sont hébergées en Suisse et le code est ouvert.</p>
+          </div>
+          <div>
+            <h3>Guides pour gamifier sa classe</h3>
+            <ul class="landing-links">
+              <li><a href="./gamification.html">La gamification en classe, expliquée simplement</a></li>
+              <li><a href="./gamifier-sa-classe.html">Comment gamifier sa classe en 6 étapes</a></li>
+              <li><a href="./gamification-cours-anglais.html">Gamifier un cours d’anglais en 7P-8P</a></li>
+              <li><a href="./ludification-jeux-en-classe.html">Ludification, gamification et jeux en classe</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <h3 class="landing-faq-title">Questions fréquentes</h3>
+        <div class="landing-faq">
+          <details>
+            <summary>Class Odyssey est-il gratuit&nbsp;?</summary>
+            <p>Oui, l’accès est gratuit pendant la bêta.</p>
+          </details>
+          <details>
+            <summary>Mes élèves ont-ils besoin d’un compte&nbsp;?</summary>
+            <p>Non. Tout se pilote depuis le compte de l’enseignant et la classe se projette au tableau : les élèves n’ont ni compte ni appareil à utiliser.</p>
+          </details>
+          <details>
+            <summary>Quelles données sont enregistrées sur les élèves&nbsp;?</summary>
+            <p>Le prénom, le personnage choisi, son apparence, le niveau, l’XP, les points de vie, les pièces et les achats. Le prénom est la seule donnée d’identification requise. Les données sont hébergées en Suisse ; le détail est dans la <a href="#politique-de-confidentialite">politique de confidentialité</a>.</p>
+          </details>
+          <details>
+            <summary>Pour quelles classes Class Odyssey est-il conçu&nbsp;?</summary>
+            <p>Pour les cours d’anglais de 7P-8P, avec des élèves d’environ 11 à 13 ans. Les mécaniques (XP, niveaux, pièces) ne sont pas propres à une discipline.</p>
+          </details>
+          <details>
+            <summary>Le code de Class Odyssey est-il ouvert&nbsp;?</summary>
+            <p>Oui. Le code et la documentation sont sous licence MIT sur <a href="https://github.com/motmot3000/Class-Odyssey" rel="noopener">GitHub</a> ; les médias tiers ont des droits distincts.</p>
+          </details>
+        </div>
+
+        <nav class="landing-foot" aria-label="Liens d’information">
+          <a href="#mentions-legales">Informations légales</a>
+          <a href="#politique-de-confidentialite">Confidentialité</a>
+          <a href="#tarteaucitron">Gérer les cookies</a>
+          <a href="https://github.com/motmot3000/Class-Odyssey" rel="noopener">Code source</a>
+        </nav>
+      </div>
+    </section>
+
+    <section class="landing-info" id="presentation-en" lang="en" aria-labelledby="landing-title-en">
+      <div class="landing-inner">
+        <header class="landing-head">
+          <p class="landing-kicker">Classroom gamification</p>
+          <h2 id="landing-title-en">Class Odyssey at a glance</h2>
+          <p class="landing-lead"><strong>Class Odyssey</strong> is a web app for classroom gamification. Every pupil has a hero in their name, earns XP, levels up and spends virtual coins in a shop. The teacher runs everything from a protected console, and the class is projected on the board. Built for English lessons in Swiss grades 7P-8P, it suits any subject.</p>
+        </header>
+
+        <ul class="landing-tiles">
+          <li><h3>A hero for every pupil</h3><p>Name, level, hit points, coins and a 3D portrait: everyone spots their hero at a glance, even projected on the board.</p></li>
+          <li><h3>XP in two clicks</h3><p>Reward one pupil, a group or the whole class without interrupting the lesson. Levels show the distance travelled.</p></li>
+          <li><h3>A shop of virtual coins</h3><p>Outfits, hats, companions, titles: each pupil chooses how to customise their hero. No real money.</p></li>
+          <li><h3>Three ways to show the class</h3><p>Grid, compact list or experience ranking: every class gets the display that suits it.</p></li>
+          <li><h3>A protected console</h3><p>The teacher’s controls lock themselves after thirty minutes, to limit tampering in class.</p></li>
+          <li><h3>French and English</h3><p>Bilingual interface, light and dark themes, guided tour on first launch.</p></li>
+        </ul>
+
+        <div class="landing-cols">
+          <div>
+            <h3>How to start</h3>
+            <ol>
+              <li>Create your teacher account, with an e-mail address or Google.</li>
+              <li>Create a class and add your pupils: a first name is enough.</li>
+              <li>Give the first XP and project the class on the board.</li>
+            </ol>
+            <p>Pupils need no account and no device. Access is free during the beta, data is hosted in Switzerland and the code is open.</p>
+          </div>
+          <div>
+            <h3>Read more</h3>
+            <ul class="landing-links">
+              <li><a href="./gamification-en.html" hreflang="en">Gamification in the classroom, explained simply</a></li>
+              <li><a href="./gamifier-sa-classe.html" hreflang="fr">Comment gamifier sa classe en 6 étapes (French)</a></li>
+              <li><a href="./gamification-cours-anglais.html" hreflang="fr">Gamifier un cours d’anglais en 7P-8P (French)</a></li>
+            </ul>
+          </div>
+        </div>
+
+        <h3 class="landing-faq-title">Frequently asked questions</h3>
+        <div class="landing-faq">
+          <details>
+            <summary>Is Class Odyssey free?</summary>
+            <p>Yes, access is free during the beta.</p>
+          </details>
+          <details>
+            <summary>Do my pupils need an account?</summary>
+            <p>No. Everything is run from the teacher’s account and the class is projected on the board: pupils need no account and no device.</p>
+          </details>
+          <details>
+            <summary>What data is stored about pupils?</summary>
+            <p>First name, chosen character, appearance, level, XP, hit points, coins and purchases. The first name is the only identifying data required. Data is hosted in Switzerland; see the <a href="#politique-de-confidentialite">privacy policy</a> for details.</p>
+          </details>
+          <details>
+            <summary>Which classes is Class Odyssey designed for?</summary>
+            <p>English lessons in Swiss grades 7P-8P, with pupils aged about 11 to 13. The mechanics (XP, levels, coins) are not specific to one subject.</p>
+          </details>
+          <details>
+            <summary>Is the code open?</summary>
+            <p>Yes. The code and documentation are MIT-licensed on <a href="https://github.com/motmot3000/Class-Odyssey" rel="noopener">GitHub</a>; third-party media have separate rights.</p>
+          </details>
+        </div>
+
+        <nav class="landing-foot" aria-label="Information links">
+          <a href="#mentions-legales">Legal information</a>
+          <a href="#politique-de-confidentialite">Privacy</a>
+          <a href="#tarteaucitron">Manage cookies</a>
+          <a href="https://github.com/motmot3000/Class-Odyssey" rel="noopener">Source code</a>
+        </nav>
+      </div>
+    </section>
     <div id="toasts" aria-live="polite"></div>
     <div id="dialog-root"></div>
     <input type="file" id="import-file" accept="application/json,.json" hidden />

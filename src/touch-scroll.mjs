@@ -9,6 +9,8 @@
  *
  * A control can opt out with `data-no-drag`; links, buttons, fields, media and
  * canvases are excluded so clicks, typing and the 3D viewers keep working.
+ * A button that covers a whole card opts in with `data-drag-scroll`: a press
+ * that moves pans the board, a press that stays still remains a click.
  */
 
 const INTERACTIVE = [
@@ -53,7 +55,9 @@ export function enableDragScroll(doc = globalThis.document, win = globalThis.win
     if (event.button !== 0 || event.defaultPrevented) return;
     if (event.pointerType === "touch") return;
     const target = event.target;
-    if (!(target instanceof win.Element) || target.closest(INTERACTIVE)) return;
+    if (!(target instanceof win.Element)) return;
+    const control = target.closest(INTERACTIVE);
+    if (control && !control.matches("[data-drag-scroll]")) return;
     if (win.getSelection && String(win.getSelection())) return;
     drag = {
       id: event.pointerId,
@@ -85,7 +89,8 @@ export function enableDragScroll(doc = globalThis.document, win = globalThis.win
   };
 
   const onPointerEnd = (event) => {
-    if (!drag || (event && event.pointerId !== drag.id)) return;
+    if (!drag) return;
+    if (event && event.pointerId !== undefined && event.pointerId !== drag.id) return;
     if (drag.active) suppressClick = true;
     try { drag.source.releasePointerCapture?.(drag.id); } catch { /* already released */ }
     drag = null;
