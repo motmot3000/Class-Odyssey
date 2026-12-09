@@ -23,6 +23,7 @@ d'entrée. Les études et anciens documents ne sont pas des spécifications acti
 | [Carte du code](code-map.md) | Couches, changements d'état et invariants |
 | [Développement et tests](development.md) | Commandes, sources/builds et contrôles manuels |
 | [Backend](../BACKEND.md) | API, configuration, persistance et déploiement générique |
+| [Référencement et mesure d'audience](seo-and-analytics.md) | Pages publiques, SEO, consentement et événements Google Analytics |
 | [Console d'administration](../admin-console/README.md) | Outil opérateur séparé, accès et limites |
 | [Sécurité](../SECURITY.md) | Signalement privé et données de test |
 | [Conduite](../CODE_OF_CONDUCT.md) | Échanges et modération des contributions |

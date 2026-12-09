@@ -1,5 +1,10 @@
 # Class Odyssey — https://classodyssey.com/
-# Gamification des leçons d'anglais pour les classes 7P-8P.
+# Gamification (ludification) de la classe, pensée pour les cours d'anglais 7P-8P.
+#
+# Tout le site public est ouvert aux moteurs de recherche et aux moteurs de
+# réponses (Google, Bing, ChatGPT Search, Perplexity, Claude…). /assets/ et
+# /src/ restent explorables : sans eux, une page ne s'affiche pas comme
+# pour un visiteur.
 
 User-agent: *
 Allow: /

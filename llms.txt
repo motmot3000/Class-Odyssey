@@ -1,0 +1,25 @@
+# Class Odyssey
+
+> Class Odyssey est une application web de gamification (ludification) de la classe, gratuite pendant la bêta. Chaque élève a un héros 3D à son nom, gagne de l'XP, monte de niveau et dépense des pièces virtuelles dans une boutique. L'enseignant attribue l'XP depuis une console protégée et projette la classe au tableau. Conçue pour les cours d'anglais de 7P-8P (élèves d'environ 11 à 13 ans), elle convient à toute discipline. Interface en français et en anglais. Code ouvert sous licence MIT.
+
+Faits utiles :
+- Public : enseignants. Les élèves n'ont ni compte ni appareil à utiliser.
+- Données : prénom, personnage, niveau, XP, points de vie, pièces et achats ; hébergées en Suisse.
+- Prix : gratuit pendant la bêta, aucune offre payante à ce jour.
+- L'XP est attribuée par l'enseignant : le programme ne corrige pas automatiquement les devoirs.
+
+## Guides (français)
+
+- [La gamification en classe, expliquée simplement](https://classodyssey.com/gamification.html): ce que c'est, pourquoi ça marche, ce que disent les méta-analyses, comment bien l'utiliser.
+- [Comment gamifier sa classe en 6 étapes](https://classodyssey.com/gamifier-sa-classe.html): méthode simple, de l'objectif au suivi.
+- [Gamifier un cours d'anglais en 7P-8P](https://classodyssey.com/gamification-cours-anglais.html): idées concrètes pour l'oral, les erreurs, les objectifs de classe.
+- [Ludification, gamification et jeux en classe](https://classodyssey.com/ludification-jeux-en-classe.html): les mots, les approches (gamification, apprentissage par le jeu, jeu sérieux) et comment choisir.
+
+## English
+
+- [Gamification in the classroom, explained simply](https://classodyssey.com/gamification-en.html): what it is, why it works, what the research says.
+
+## Produit et code
+
+- [Application](https://classodyssey.com/): connexion enseignant, création de classe.
+- [Code source, documentation et wiki](https://github.com/motmot3000/Class-Odyssey): MIT pour le code et la documentation ; les médias tiers ont des droits distincts.

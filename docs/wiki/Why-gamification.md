@@ -54,8 +54,8 @@ The practical question is therefore not "how do we make the lesson fun?" but
 "which learning behaviour is missing, and which minimal mechanic supports it?".
 A bad exercise stays a bad exercise, even with badges.
 
-For the full synthesis, sources and effect sizes, see the public article
-[Gamification in the classroom: what the science says](https://classodyssey.com/gamification-en.html).
+For a plain-language version with examples, effect sizes and sources, see the public page
+[Gamification in the classroom, explained simply](https://classodyssey.com/gamification-en.html).
 
 ## How Class Odyssey applies it
 

@@ -1,0 +1,12 @@
+{
+  "captured": "2026-11-14",
+  "source": "Screenshots of the live app (server/server.mjs on 127.0.0.1:5180) with a local demo class; pupils, XP and coins are sample data.",
+  "tool": "Playwright, 1440 px viewport at 1.25 device pixel ratio, converted to WebP with ImageMagick.",
+  "files": {
+    "class-board-{fr,en}.webp": "Class board, grid view: four pupils with their equipped heroes.",
+    "hero-page-{fr,en}.webp": "Hero page of Lina (Mage outfit, meadow rabbit): level, coins, XP bar and next unlocks; top bar cropped.",
+    "hero-lina.webp": "Crop of the hero stage from the hero page capture.",
+    "shop-{fr,en}.webp": "Shop of Jade, outfits tab: coin balance and the first four outfits.",
+    "teacher-console-{fr,en}.webp": "Unlocked teacher console with Mia selected, cropped to two cards and the console, cut-off labels at the left edge painted over."
+  }
+}

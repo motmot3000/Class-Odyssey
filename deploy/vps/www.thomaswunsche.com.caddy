@@ -4,6 +4,17 @@ thomaswunsche.com, www.thomaswunsche.com {
 	header Cache-Control "no-cache"
 	encode zstd gzip
 
+	# The 3D catalogues of the /classodyssey relay (model/gltf-binary) are not
+	# among encode's default types: this encoder takes the full ones. A
+	# catalogue the app already sends precompressed passes through untouched.
+	@models path *.glb
+	encode @models zstd gzip {
+		match {
+			header Content-Type model/gltf-binary*
+			status 200
+		}
+	}
+
 	# Retired migration relays must not fall through to the static site.
 	@retired_game_relays path /_game-of-more-site /_game-of-more-site/* /_game-of-more-api /_game-of-more-api/* /_class-odyssey-site /_class-odyssey-site/* /_class-odyssey-api /_class-odyssey-api/* /_classquest-site /_classquest-site/* /_classquest-api /_classquest-api/*
 	handle @retired_game_relays {
@@ -26,6 +37,7 @@ thomaswunsche.com, www.thomaswunsche.com {
 	handle /classodyssey/* {
 		uri strip_prefix /classodyssey
 		reverse_proxy 127.0.0.1:5180 {
+			header_up X-Forwarded-For {remote_host}
 			header_up X-Forwarded-Prefix /classodyssey
 		}
 	}
@@ -33,6 +45,14 @@ thomaswunsche.com, www.thomaswunsche.com {
 	# Contact form gateway.
 	handle /api/* {
 		reverse_proxy 127.0.0.1:8081
+	}
+
+	# The web root is a full git clone: only the public app is reachable. The
+	# Node server never exposes these paths, so serving them here would hand out
+	# .env, the test suite, the deployment files and the tooling instead.
+	@private path /tests/* /tools/* /docs/* /deploy/* /admin-console/* /data/* /.env* /.github/* /.dockerignore /.htaccess /.gitignore /package*.json /README.md /CONTRIBUTING.md /SECURITY.md /BACKEND.md /PRODUCT.md /THIRD_PARTY_NOTICES.md /CODE_OF_CONDUCT.md /LICENSE /Dockerfile /compose.yaml /compose.yml
+	handle @private {
+		respond 404
 	}
 
 	handle {

@@ -21,11 +21,27 @@ classodyssey.com {
 	header Strict-Transport-Security "max-age=31536000"
 	encode zstd gzip
 
+	# The 3D catalogues (model/gltf-binary) are not among encode's default
+	# types: this encoder takes the full ones. A catalogue the app already
+	# sends precompressed (Content-Encoding: br) passes through untouched.
+	@models path *.glb
+	encode @models zstd gzip {
+		match {
+			header Content-Type model/gltf-binary*
+			status 200
+		}
+	}
+
 	# Game state is per-user and must never be cached by an intermediary.
 	@api path /api/*
 	header @api Cache-Control "no-store"
 
-	reverse_proxy 127.0.0.1:5180
+	# The client address is rebuilt from the socket, never copied from the
+	# request: server.mjs reads the last X-Forwarded-For entry when TRUST_PROXY=1,
+	# so a forged header must not be able to become the last entry.
+	reverse_proxy 127.0.0.1:5180 {
+		header_up X-Forwarded-For {remote_host}
+	}
 
 	log {
 		format json

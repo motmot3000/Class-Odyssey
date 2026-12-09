@@ -76,10 +76,33 @@ tarteaucitron.init({
    (Administration → Flux de données → ID de mesure).
    Opt-in strict : aucun script Google n'est chargé tant que
    l'utilisateur n'a pas accepté la mesure d'audience.
+
+   Seul le site public est mesuré : ni le développement local, ni les
+   relais personnels, ni un navigateur qui s'est exclu. Pour exclure le
+   sien (propriétaire, tests) : ouvrir https://classodyssey.com/?notrack=1
+   une fois par navigateur ; ?notrack=0 annule l'exclusion.
    ------------------------------------------------------------ */
-tarteaucitron.user.gtagUa = "G-V25NWDELYQ";
-tarteaucitron.user.gtagMore = function () {};
-(tarteaucitron.job = tarteaucitron.job || []).push("gtag");
+(function () {
+  var MEASUREMENT_ID = "G-V25NWDELYQ";
+  var PUBLIC_HOSTS = ["classodyssey.com", "www.classodyssey.com"];
+  var OPT_OUT_KEY = "classodyssey:notrack";
+  var optedOut = false;
+  try {
+    var flag = new URLSearchParams(location.search).get("notrack");
+    if (flag === "1") localStorage.setItem(OPT_OUT_KEY, "1");
+    else if (flag === "0") localStorage.removeItem(OPT_OUT_KEY);
+    optedOut = localStorage.getItem(OPT_OUT_KEY) === "1";
+  } catch (error) { /* stockage indisponible : le visiteur reste mesuré s'il accepte */ }
+
+  var measured = PUBLIC_HOSTS.indexOf(location.hostname) !== -1 && !optedOut;
+  // Interrupteur officiel de Google : aucun envoi, même si le script se charge.
+  window["ga-disable-" + MEASUREMENT_ID] = !measured;
+  if (!measured) return;
+
+  tarteaucitron.user.gtagUa = MEASUREMENT_ID;
+  tarteaucitron.user.gtagMore = function () {};
+  (tarteaucitron.job = tarteaucitron.job || []).push("gtag");
+})();
 
 /* ------------------------------------------------------------
    Google Ads — préparé pour plus tard.
