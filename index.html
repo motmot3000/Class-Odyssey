@@ -132,16 +132,13 @@
     <link rel="stylesheet" href="./assets/consent/cookies.css" />
     <script>
       // Aligne la bannière ET le panneau cookies sur la langue de l'app, choisie
-      // comme dans initLanguage (src/i18n.mjs) : langue enregistrée, sinon celle
-      // du navigateur, sinon celle de la page. Forcer la langue évite que
-      // tarteaucitron, livré ici en fr et en seulement, applique sa propre détection.
+      // comme dans initLanguage (src/i18n.mjs) : français, sauf si l'anglais a
+      // été enregistré. Forcer la langue évite que tarteaucitron, livré ici en
+      // fr et en seulement, applique sa propre détection.
       (function () {
-        var nav = String(navigator.language || "").toLowerCase();
-        var fromBrowser = nav ? (nav.indexOf("fr") === 0 ? "fr" : "en") : "";
         var stored = null;
         try { stored = localStorage.getItem("classquest.lang"); } catch (error) { /* storage unavailable */ }
-        var lang = stored || fromBrowser || document.documentElement.lang || "fr";
-        window.tarteaucitronForceLanguage = lang === "en" ? "en" : "fr";
+        window.tarteaucitronForceLanguage = stored === "en" ? "en" : "fr";
       })();
     </script>
     <script src="./assets/consent/tarteaucitron/tarteaucitron.js"></script>
@@ -302,7 +299,7 @@
     <div id="dialog-root"></div>
     <input type="file" id="import-file" accept="application/json,.json" hidden />
     <div id="language-switcher">
-      <button id="lang-toggle" type="button" aria-label="Changer de langue" title="Changer de langue">
+      <button id="lang-toggle" type="button" aria-label="Passer en anglais" title="Passer en anglais (English)">
         <span class="lang-flag lang-flag-fr" aria-hidden="true">
           <svg viewBox="0 0 30 20" focusable="false"><rect width="30" height="20" fill="#fff"/><rect width="10" height="20" fill="#002395"/><rect x="20" width="10" height="20" fill="#ED2939"/></svg>
         </span>
@@ -316,7 +313,7 @@
             <path d="M30,0 v30 M0,15 h60" stroke="#C8102E" stroke-width="6"/>
           </svg>
         </span>
-        <span id="current-lang">EN</span>
+        <span id="current-lang" lang="en">English</span>
       </button>
     </div>
     <script type="module" src="./src/app.mjs"></script>

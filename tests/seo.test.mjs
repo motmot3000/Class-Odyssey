@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createGameServer } from "../server/server.mjs";
+import { getLang, setLang } from "../src/i18n.mjs";
 
 /* On-page SEO is a contract, not a one-off cleanup: every public page keeps its
  * title, description, canonical, language pairs, structured data and links in
@@ -200,6 +201,35 @@ test("the static presentation on the home page stays bilingual and hidden once s
   // Both languages answer the same questions.
   const faq = (lang) => (new RegExp(`<section class="landing-info" id="presentation${lang === "en" ? "-en" : ""}"[\\s\\S]*?</section>`).exec(html)[0].match(/<details>/g) || []).length;
   assert.equal(faq("fr"), faq("en"));
+});
+
+test("the home page opens in French and the switch names English in full, on phones too", () => {
+  const html = read("index.html");
+  assert.match(html, /<html lang="fr"/);
+  assert.match(html, /<span id="current-lang" lang="en">English<\/span>/);
+  // No rule may hide the label or squeeze the switch to a bare flag on phones.
+  const css = read("src/welcome.css");
+  assert.doesNotMatch(css, /#current-lang\s*\{[^}]*display:\s*none/);
+  assert.doesNotMatch(css, /#lang-toggle\s*\{[^}]*width:\s*44px/);
+  // The label follows the language: it always names the one the switch leads to.
+  const label = { textContent: "", lang: "" };
+  const keep = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    writable: true,
+    value: { documentElement: {}, getElementById: (id) => (id === "current-lang" ? label : { setAttribute() {} }) }
+  });
+  const before = getLang();
+  try {
+    setLang("fr");
+    assert.deepEqual([label.textContent, label.lang], ["English", "en"]);
+    setLang("en");
+    assert.deepEqual([label.textContent, label.lang], ["Français", "fr"]);
+  } finally {
+    if (keep) Object.defineProperty(globalThis, "document", keep);
+    else delete globalThis.document;
+    setLang(before);
+  }
 });
 
 test("the production image ships every public page and crawler file", () => {

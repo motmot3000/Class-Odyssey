@@ -816,9 +816,12 @@ export function setLang(next) {
   if (typeof document !== "undefined") {
     document.documentElement.lang = lang;
     const label = document.getElementById("current-lang");
-    // The control shows the language it switches TO, next to that country's
-    // small flag, so the intent is obvious at a glance.
-    if (label) label.textContent = lang === "fr" ? "EN" : "FR";
+    // The control names the language it switches TO, in that language and in
+    // full, next to that country's flag, so the intent is obvious at a glance.
+    if (label) {
+      label.textContent = lang === "fr" ? "English" : "Français";
+      label.lang = lang === "fr" ? "en" : "fr";
+    }
     const toggle = document.getElementById("lang-toggle");
     toggle?.setAttribute("aria-label", lang === "fr" ? "Passer en anglais" : "Switch to French");
     toggle?.setAttribute("title", lang === "fr" ? "Passer en anglais (English)" : "Switch to French (Français)");
@@ -827,15 +830,15 @@ export function setLang(next) {
 }
 
 export function initLanguage() {
-  // A first visit has no stored choice: the browser language decides, instead
-  // of the lang="fr" baked into the page for French readers. Blocked storage
-  // only loses the stored choice, not the browser language.
-  const nav = typeof navigator === "undefined" ? "" : String(navigator.language || "").toLowerCase();
-  const fromBrowser = nav ? (nav.startsWith("fr") ? "fr" : "en") : "";
+  // French is the default whatever the browser announces: the site is written
+  // for French-speaking teachers, and Googlebot presents itself as en-US, which
+  // used to get it the English page. Only a choice kept in storage (the
+  // language switch, or an account's saved language) selects English; the
+  // switch stays in plain view on the welcome page. Blocked storage only loses
+  // that choice. index.html repeats this rule for the cookie banner.
   let stored = null;
   try { stored = localStorage.getItem(LANGUAGE_KEY); } catch { /* storage unavailable */ }
-  const page = typeof document === "undefined" ? "" : document.documentElement.lang;
-  setLang(stored || fromBrowser || page || "fr");
+  setLang(stored === "en" ? "en" : "fr");
 }
 
 export function getLang() {

@@ -41,17 +41,25 @@ Les pages qui embarquent le gestionnaire de consentement reçoivent
 automatiquement les origines Google dans leur `Content-Security-Policy`
 (`server/static.mjs`) ; les autres n'en reçoivent aucune.
 
-## Langue de l'accueil : à décider
+## Langue de l'accueil : français par défaut
 
-L'application choisit sa langue à la première visite d'après la langue du
-navigateur (`initLanguage` dans `src/i18n.mjs`). Googlebot n'envoie pas
-d'en-tête de langue et se présente comme `en-US` : il peut donc indexer
-l'accueil en anglais, titre et description compris (les deux sont
-réécrits à l'exécution dans la langue affichée). Google déconseille de
-varier le contenu d'une même adresse selon la langue de l'internaute.
-Deux options : garder ce comportement, ou afficher le français par défaut avec
-le drapeau EN bien visible (le texte de l'accueil statique est déjà
-bilingue). Les guides, eux, ont une langue fixe et ne sont pas concernés.
+Décision du 2026-12-09 : l'accueil s'ouvre **toujours en français**, quelle que
+soit la langue du navigateur (`initLanguage` dans `src/i18n.mjs`). Seul un
+choix gardé dans le stockage local (le bouton de langue, ou la langue
+enregistrée d'un compte) ouvre l'anglais. Googlebot n'envoie pas d'en-tête de
+langue et se présente comme `en-US` : avant, il recevait l'accueil en anglais,
+titre et description compris (les deux sont réécrits à l'exécution dans la
+langue affichée) ; il indexe maintenant le français, la langue des requêtes
+visées. Google déconseille de varier le contenu d'une même adresse selon la
+langue de l'internaute : une seule langue par défaut le respecte.
+
+L'anglais reste à un geste, bien en vue : sur l'écran d'accueil, un bouton
+« English » (drapeau britannique, texte en toutes lettres, bordure verte) est en
+haut à droite, aussi sur téléphone ; en anglais, il devient « Français ». La
+bannière cookies suit la même règle (`index.html` répète le choix de
+`initLanguage`, et `tests/security-headers.test.mjs` vérifie que les deux
+s'accordent). Le texte statique sous l'écran d'accueil est bilingue et suit la
+langue affichée. Les guides ont une langue fixe et ne sont pas concernés.
 
 ## Mesure d'audience (Google Analytics 4)
 

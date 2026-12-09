@@ -166,10 +166,15 @@ test("the cookie banner opens in the language the app picks", (t) => {
     initLanguage();
     return getLang();
   };
-  // First visit from an English browser: the app speaks English, so must the banner.
-  assert.equal(banner(null, "en-US"), "en");
+  // French is the default, whatever the browser announces (Googlebot is en-US):
+  // only an English choice kept in storage opens the app, and the banner, in English.
+  assert.equal(banner(null, "en-US"), "fr");
   assert.equal(banner(null, "fr-CH"), "fr");
   assert.equal(banner("fr", "en-US"), "fr");
+  assert.equal(banner("en", "fr-CH"), "en");
+  assert.equal(app(null, "en-US"), "fr");
+  assert.equal(app(null, "", true), "fr", "no language and blocked storage still gives French");
+  assert.equal(app("en", "fr-CH"), "en");
   for (const stored of [null, "fr", "en"]) {
     for (const language of ["", "fr", "fr-CH", "FR-ca", "en-US", "en", "de-DE"]) {
       for (const blocked of [false, true]) {

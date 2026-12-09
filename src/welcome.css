@@ -83,7 +83,12 @@
 .welcome-gate .gate-error { margin-top: 18px; color: #792f23; background: #f9e7dc; border: 1px solid #c47e61; }
 .welcome-page :focus-visible { outline-color: var(--welcome-teal); }
 body:has(#app[data-view="welcome"]) #language-switcher { position: absolute; top: 28px; right: clamp(24px,4.5vw,80px); bottom: auto; z-index: 40; }
-body:has(#app[data-view="welcome"]) #lang-toggle { background: rgba(248,247,239,.9); border-color: rgba(28,91,86,.25); color: var(--welcome-ink); box-shadow: none; }
+/* The switch sits outside #app, so it cannot read the --welcome-* variables. It
+   must stay easy to find: the page opens in French by default and English is
+   one clear tap away. */
+body:has(#app[data-view="welcome"]) #lang-toggle { background: #fff; border: 1.5px solid #1c5b56; color: #1c5b56; box-shadow: 0 6px 18px rgba(16,31,37,.16); }
+body:has(#app[data-view="welcome"]) #lang-toggle:hover { background: #1c5b56; border-color: #1c5b56; color: #fff; }
+body:has(#app[data-view="welcome"]) #lang-toggle:focus-visible { outline: 3px solid #f0b554; outline-offset: 2px; }
 @media (min-width: 761px) and (max-height: 950px) {
   .welcome-page { padding-top: 112px; }
   .welcome-brand { margin-bottom: 18px; }
@@ -122,8 +127,6 @@ body:has(#app[data-view="welcome"]) #lang-toggle { background: rgba(248,247,239,
   .welcome-landscape > img { object-position: 42% center; }
   .welcome-landscape::after { background: linear-gradient(180deg,rgba(231,233,223,.6),rgba(231,233,223,.82)); }
   body:has(#app[data-view="welcome"]) #language-switcher { top: 22px; right: 22px; }
-  body:has(#app[data-view="welcome"]) #lang-toggle { width: 44px; height: 44px; padding: 0; }
-  body:has(#app[data-view="welcome"]) #lang-toggle #current-lang { display: none; }
 }
 
 /* ---------- Présentation statique sous l'écran d'accueil ----------
