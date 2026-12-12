@@ -265,7 +265,7 @@ function render() {
     ${renderConflict()}
     ${view === "class" || view === "rules" ? renderBetaNotice() : ""}
     ${renderViewBody(view)}
-    ${renderAppFooter()}
+    ${renderAppFooter({ signedIn: isSignedIn() })}
   `;
   const titleKey = {
     welcome: "welcome.title.signin",
