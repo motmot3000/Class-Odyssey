@@ -553,6 +553,14 @@ body[data-teacher-panel="open"] .teacher-console-tab { z-index: 46; right: min(4
 .app-footer-action { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; text-underline-offset: 3px; }
 .app-footer-action:hover { color: var(--cyan); text-decoration: underline; }
 .app-footer-dot { color: var(--line-3); }
+/* Studio signature. The logo is pale cream on transparent, so it sits on a dark
+   chip that stays readable on the light entry page and in both game themes. */
+.app-footer-made { margin: 0; }
+.app-footer-made-by { display: inline-flex; align-items: center; gap: 8px; padding: 3px 10px; border-radius: var(--r-md, 8px); background: #101f25; color: #f3efe6; font-weight: 600; text-decoration: none; }
+.app-footer-made-by img { display: block; height: 18px; width: auto; transition: transform 160ms ease; }
+.app-footer-made-by:hover img { transform: translateY(-2px); }
+.app-footer-made-by:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .app-footer-made-by img { transition: none; } .app-footer-made-by:hover img { transform: none; } }
 
 /* On the full-height landing page the footer floats at the very bottom,
    without adding a scrollbar to an otherwise static screen. */
@@ -566,6 +574,12 @@ body[data-teacher-panel="open"] .teacher-console-tab { z-index: 46; right: min(4
   border-top: 0;
   background: linear-gradient(0deg, rgba(231, 233, 223, 0.9), rgba(231, 233, 223, 0));
   color: #566552;
+}
+
+/* Below ~1260px the legal links and the signature no longer fit on one line, and a
+   floating footer would sit on top of the sign-in card: let it follow the page instead. */
+@media (max-width: 1260px) {
+  #app[data-view="welcome"] .app-footer { position: static; }
 }
 
 /* ---------- Legal documents ---------- */
@@ -628,20 +642,5 @@ body[data-teacher-panel="open"] .teacher-console-tab { z-index: 46; right: min(4
 .dialog-bug h2 .icon, .dialog-coffee h2 .icon { flex: none; width: 24px; height: 24px; color: var(--amber); }
 .dialog-bug, .dialog-coffee { width: min(520px, calc(100vw - 24px)); }
 .beta-context-note { font-size: 12px; opacity: 0.85; }
-.coffee-step { margin: 16px 0 0; padding: 0; border: 0; }
-.coffee-step legend { margin-bottom: 8px; padding: 0; color: var(--ink); font-weight: 600; font-size: 14px; }
-.coffee-tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.coffee-tier { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; color: var(--ink); text-align: center; cursor: pointer; background: var(--surface-2, var(--slate-3)); border: 1px solid var(--line-2); border-radius: var(--r-lg, 8px); transition: border-color 160ms ease, box-shadow 160ms ease; }
-.coffee-tier input { position: absolute; opacity: 0; pointer-events: none; }
-.coffee-tier:hover { border-color: var(--amber); }
-.coffee-tier:has(input:checked) { border-color: var(--amber); box-shadow: inset 0 0 0 1px var(--amber); background: color-mix(in srgb, var(--amber) 10%, var(--surface-2, var(--slate-3))); }
-.coffee-tier:has(input:focus-visible) { outline: 2px solid var(--amber); outline-offset: 2px; }
-.coffee-tier strong { color: var(--amber); font-family: var(--font-display); font-size: 22px; }
-.coffee-tier span { color: var(--ink-muted, var(--muted)); font-size: 12px; }
-.coffee-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.coffee-method { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; }
-.coffee-method small { font-size: 11px; font-weight: 500; opacity: 0.75; }
-.coffee-method[aria-disabled="true"] { opacity: 0.6; }
-.coffee-method-card { color: var(--on-action, #fff); background: var(--action, var(--cyan)); border-color: var(--action, var(--cyan)); }
-@media (max-width: 480px) { .coffee-tiers, .coffee-methods { grid-template-columns: 1fr; } }
 .coffee-secure { font-size: 12px; }
+.coffee-confirm { min-width: 140px; }

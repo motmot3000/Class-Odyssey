@@ -1,9 +1,11 @@
-/* Discreet application footer: copyright, publisher and legal links.
+/* Discreet application footer: copyright, legal links and the studio signature.
  * The year is computed at render time so it stays correct without maintenance.
  * app.mjs reveals the cookie button only after the consent manager has loaded.
  */
 
 import { t } from "../i18n.mjs";
+
+const STUDIO = { name: "Le Cagibi", url: "https://lecagibi.ch", logo: "./assets/lecagibi-logo.png" };
 
 export function renderAppFooter({ signedIn = false } = {}) {
   const year = new Date().getFullYear();
@@ -22,5 +24,11 @@ export function renderAppFooter({ signedIn = false } = {}) {
         <span class="app-footer-dot" data-cookies-dot hidden>·</span>
         <button type="button" class="app-footer-cookie" data-action="manage-cookies" data-cookies-button hidden>${t("footer.cookies")}</button>
       </nav>
+      <p class="app-footer-made">
+        <a class="app-footer-made-by" href="${STUDIO.url}" target="_blank" rel="noopener noreferrer">
+          <span>${t("footer.madeBy")}</span>
+          <img src="${STUDIO.logo}" alt="${STUDIO.name}" width="306" height="92" loading="lazy" />
+        </a>
+      </p>
     </footer>`;
 }
