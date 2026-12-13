@@ -876,8 +876,7 @@ const ACTIONS = {
   },
   "open-coffee": () => showDialog(renderCoffeeDialog()),
   "coffee-pay": (el) => {
-    const amount = dialogRoot.querySelector('input[name="coffee-amount"]:checked')?.value || SUPPORT.defaultAmount;
-    const url = supportUrl(el.dataset.method, amount);
+    const url = supportUrl(el.dataset.method, SUPPORT.defaultAmount);
     if (!url) return toast(t("beta.coffee.soon"), "info");
     window.open(url, "_blank", "noopener,noreferrer");
   },

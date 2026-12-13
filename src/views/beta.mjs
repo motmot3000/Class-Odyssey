@@ -1,10 +1,10 @@
 /* Beta notice (a slim strip under the top bar) and its two dialogs:
  * a bug report delivered to the admin console inbox as "user-bug", and a
- * "buy the developer a coffee" chooser that opens Stripe Payment Links. */
+ * "buy the developer a coffee" dialog whose single button opens the Stripe
+ * Payment Link. */
 
 import { escapeHtml, icon } from "../ui.mjs";
 import { t } from "../i18n.mjs";
-import { SUPPORT, methodAvailable } from "../support-links.mjs";
 
 // Payments are paused. Keep this disabled until live payment links have been
 // configured and verified; the dialogs and bug inbox remain available in code.
@@ -37,23 +37,11 @@ export function renderBugReportDialog() {
 }
 
 export function renderCoffeeDialog() {
-  const amounts = SUPPORT.amounts.map((tier) => `<label class="coffee-tier">
-      <input type="radio" name="coffee-amount" value="${escapeHtml(tier.id)}" ${tier.id === SUPPORT.defaultAmount ? "checked" : ""} />
-      <strong>${tier.amount} ${escapeHtml(SUPPORT.currency)}</strong>
-      <span>${t(`beta.coffee.tier.${tier.id}`)}</span>
-    </label>`).join("");
-  const methods = SUPPORT.methods.map((method) => {
-    const ready = methodAvailable(method);
-    return `<button class="btn coffee-method coffee-method-${escapeHtml(method.id)}" type="button" data-action="coffee-pay" data-method="${escapeHtml(method.id)}" ${ready ? "" : 'aria-disabled="true"'}>
-      <span>${t(`beta.coffee.method.${method.id}`)}</span>${ready ? "" : `<small>${t("beta.coffee.later")}</small>`}
-    </button>`;
-  }).join("");
   return `<dialog class="dialog dialog-coffee" aria-labelledby="coffee-dialog-title">
     <button class="dialog-close" type="button" data-action="close-dialog" aria-label="${t("modal.close")}">${icon("close")}</button>
     <h2 id="coffee-dialog-title">${icon("coffee")} ${t("beta.coffee.title")}</h2>
     <p class="panel-note">${t("beta.coffee.body")}</p>
-    <fieldset class="coffee-step"><legend>${t("beta.coffee.chooseAmount")}</legend><div class="coffee-tiers">${amounts}</div></fieldset>
-    <fieldset class="coffee-step"><legend>${t("beta.coffee.chooseMethod")}</legend><div class="coffee-methods">${methods}</div></fieldset>
     <p class="panel-note coffee-secure">${t("beta.coffee.secure")}</p>
+    <div class="row"><button class="btn btn-primary coffee-confirm" type="button" data-action="coffee-pay" data-method="card">${t("beta.coffee.confirm")}</button></div>
   </dialog>`;
 }
